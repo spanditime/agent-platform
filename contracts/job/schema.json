@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Job claim v1alpha1",
+  "type": "object",
+  "required": ["jobId", "attemptId", "fencingToken", "taskId", "taskRevision", "baselineCommit", "policyRevision", "deadline"],
+  "properties": {
+    "jobId": {"type": "string", "minLength": 1},
+    "attemptId": {"type": "string", "minLength": 1},
+    "fencingToken": {"type": "integer", "minimum": 1},
+    "taskId": {"type": "string", "minLength": 1},
+    "taskRevision": {"type": "integer", "minimum": 1},
+    "baselineCommit": {"type": "string", "minLength": 1},
+    "policyRevision": {"type": "string", "minLength": 1},
+    "deadline": {"type": "string", "format": "date-time"}
+  }
+}

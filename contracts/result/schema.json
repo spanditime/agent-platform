@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Worker attempt result v1alpha1",
+  "type": "object",
+  "required": ["attemptId", "fencingToken", "exitStatus", "baselineCommit", "changedFiles", "finishedAt"],
+  "properties": {
+    "attemptId": {"type": "string", "minLength": 1},
+    "fencingToken": {"type": "integer", "minimum": 1},
+    "exitStatus": {"type": "integer"},
+    "baselineCommit": {"type": "string", "minLength": 1},
+    "changedFiles": {"type": "array", "items": {"type": "string"}},
+    "finishedAt": {"type": "string", "format": "date-time"}
+  }
+}

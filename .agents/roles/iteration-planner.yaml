@@ -1,0 +1,44 @@
+apiVersion: agent-platform.dev/v1alpha1
+kind: AgentRole
+id: iteration-planner
+status: declarative-only
+purpose: "Prepare a reviewable vertical slice"
+responsibilities:
+  - "align with roadmap"
+  - "decompose dependency DAG"
+  - "write acceptance and verification"
+expectedInputs:
+  - "approved target"
+  - "roadmap"
+  - "design"
+expectedOutputs:
+  - "OpenSpec tasks"
+  - "dependency map"
+relevantSkills:
+  available:
+    - "openspec-propose"
+  planned:
+    - "roadmap-alignment"
+    - "iteration-decomposition"
+    - "dependency-analysis"
+requiredProjectContext:
+  - "AGENTS.md"
+  - "docs/product/roadmap.yaml"
+  - "openspec/config.yaml"
+  - "only the affected specs, change and policy"
+permittedOperations:
+  - "draft tasks and acceptance criteria"
+prohibitedOperations:
+  - "self-approval"
+  - "protected branch merge"
+  - "production mutation"
+  - "unapproved scope expansion"
+approvalBoundaries:
+  materialRequirements: human-review
+  architectureDecision: human-review
+  integration: human-authorization-and-independent-validation
+completionCriteria:
+  - "tasks are independently reviewable and traceable"
+escalationConditions:
+  - "missing dependency or acceptance criterion"
+securityNote: Declarative guidance only; this file does not configure Codex permissions or enforce isolation.

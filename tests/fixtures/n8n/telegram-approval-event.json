@@ -1,0 +1,12 @@
+{
+  "apiVersion": "platform.events/v1alpha1",
+  "source": "telegram",
+  "eventId": "update:123456",
+  "kind": "approval-response",
+  "occurredAt": "2026-12-03T00:00:00Z",
+  "actorRef": "telegram:user:42",
+  "payload": {
+    "approvalRequestId": "request-fixture-1",
+    "decision": "approve"
+  }
+}

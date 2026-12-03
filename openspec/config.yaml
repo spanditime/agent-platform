@@ -1,0 +1,35 @@
+schema: spec-driven
+skillsScope: project
+context: |
+  Agent Platform is a self-hosted Go control plane and workers for approved development and governance work.
+  The approved target is indexed by agent-platform-spec.md; docs/product/roadmap.yaml identifies the current milestone.
+  openspec/specs/ contains implemented accepted behavior; openspec/changes/ contains proposals.
+  Keep domain logic independent of HTTP, SQL and provider SDKs. Only the control plane accesses PostgreSQL.
+  The Go control plane owns scheduling, leases, approvals and integration decisions; n8n is optional.
+  Managed repositories supply the agent executable through a pinned flake. The platform flake supplies development tools.
+  Forgejo and Actions Runner provide external review and independent CI; external interfaces require versioned verification.
+  Record provenance to the relevant source document and distinguish verified facts from assumptions and open decisions.
+rules:
+  proposal:
+    - Identify source requirements, affected milestones, impact, exclusions and human approval needed.
+    - State whether each cited behavior is approved target, implemented, or newly proposed.
+  specs:
+    - Use testable SHALL requirements and observable scenarios; cite source sections for traceability.
+    - Do not put unimplemented capabilities in openspec/specs/ before review and delivery.
+  design:
+    - Explain trust boundaries, data ownership, recovery, isolation, and external interface evidence or research gaps.
+    - Record consequential choices in docs/decisions/ and verified findings in docs/knowledge/.
+  tasks:
+    - Break work into independently reviewable vertical slices with acceptance criteria and verification commands.
+    - Include tests and documentation beside the implementation they verify; report unavailable integration tests.
+    - Include updating the change's concise actual-work changelog as implementation tasks complete.
+operations:
+  apply:
+    guidance:
+      - Run the relevant Taskfile validation targets and report actual results and skipped checks.
+      - Keep unverified external adapters behind explicit capability failures.
+      - Maintain changelog.md in the change directory as tasks complete; record only completed work, actual checks and material limitations.
+  archive:
+    guidance:
+      - Archive only after implementation, independent validation and human review; sync accepted behavior into openspec/specs/.
+      - Retain and review the change's changelog.md as the concise implementation record.

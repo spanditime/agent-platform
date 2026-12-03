@@ -1,0 +1,5 @@
+# Domain model and persistence
+
+Entities: Project, TaskDefinition, TaskProjection, Dependency, Job, Attempt, Worker, Lease, Workspace, PullRequestLink, ValidationRun, Approval, EventInbox, EventOutbox, Artifact, Finding, LessonReference. Use stable IDs, UTC timestamps, immutable attempt records and explicit revisions. Store source commit and policy/config revisions on each attempt. Unique constraints prevent duplicate active attempts and duplicate event processing. Keep migrations forward-compatible; test against real PostgreSQL.
+
+Execution states: pending, ready, running, implemented, stale, failed, cancelled. Integration states: blocked, waiting_dependencies, draft, reconciling, awaiting_approval, approved, merged, rejected. Model transitions explicitly; approval and implementation are not equivalent to delivery. A task is delivered only when its required PR is merged and observed. Non-code workloads have their own result/approval lifecycle and do not require a fictitious PR for read-only analysis.

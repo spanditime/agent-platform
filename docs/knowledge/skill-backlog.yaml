@@ -1,0 +1,131 @@
+# Project skill backlog
+# These are proposed project-specific skills, not installed workflows.
+# OpenSpec-generated skills in .agents/skills/ are available separately.
+apiVersion: agent-platform.dev/v1alpha1
+kind: SkillBacklog
+skills:
+  - id: project-context-loading
+    status: planned
+    activation: "When starting any repository assignment"
+    expectedOutcome: "A minimal set of authoritative files and status labels is loaded"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: role-selection
+    status: planned
+    activation: "When work type or responsibility changes"
+    expectedOutcome: "One declarative role and its boundaries are selected"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: project-contract-maintenance
+    status: planned
+    activation: "When project.yaml or managed-project paths change"
+    expectedOutcome: "Manifest references and provisional fields are reconciled"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: requirement-traceability
+    status: planned
+    activation: "When requirements or task scope change"
+    expectedOutcome: "Source requirements link to changes, tasks and evidence"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: architecture-compliance
+    status: planned
+    activation: "When design or implementation crosses a component boundary"
+    expectedOutcome: "Boundary and trust checks are recorded"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: external-integration-research
+    status: planned
+    activation: "Before adapter design or version upgrades"
+    expectedOutcome: "Dated reproducible interface evidence and open questions are recorded"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: requirement-impact-analysis
+    status: planned
+    activation: "When a new or changed requirement is proposed"
+    expectedOutcome: "Affected specs, architecture, tasks and milestones are identified"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: iteration-decomposition
+    status: planned
+    activation: "When planning an approved milestone slice"
+    expectedOutcome: "Reviewable tasks with acceptance, dependencies and verification are produced"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: dependency-analysis
+    status: planned
+    activation: "When task or integration dependencies are proposed"
+    expectedOutcome: "Acyclic dependency graph and missing references are checked"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: roadmap-alignment
+    status: planned
+    activation: "When proposing or closing a change"
+    expectedOutcome: "Goal and milestone alignment plus delivered evidence are checked"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: go-development
+    status: planned
+    activation: "When implementing Go control-plane or worker code"
+    expectedOutcome: "Domain boundary and Go validation checks are applied"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: postgresql-development
+    status: planned
+    activation: "When changing persistence or migrations"
+    expectedOutcome: "Transactional, concurrent and forward-compatible migration checks are planned"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: integration-adapter-development
+    status: planned
+    activation: "When adding Forgejo, OpenCode or other adapters"
+    expectedOutcome: "Versioned contract fixtures and failure/reconciliation behavior are defined"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: worker-lifecycle-development
+    status: planned
+    activation: "When changing claim, heartbeat, cancellation or recovery"
+    expectedOutcome: "Fencing and restart scenarios are verified"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: deterministic-scheduler-development
+    status: planned
+    activation: "When changing eligibility or priority rules"
+    expectedOutcome: "Deterministic ordering and dependency tests are specified"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: independent-code-review
+    status: planned
+    activation: "When a change is ready for human review"
+    expectedOutcome: "Revision-bound findings from a separate review context are produced"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: contract-testing
+    status: planned
+    activation: "When changing API, event or adapter contracts"
+    expectedOutcome: "Positive, negative and authorization fixtures are run"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: integration-testing
+    status: planned
+    activation: "When external services are available in a disposable fixture"
+    expectedOutcome: "Independent end-to-end evidence with skips and versions is recorded"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: specification-verification
+    status: planned
+    activation: "Before integration or OpenSpec archive"
+    expectedOutcome: "Implementation is checked against each applicable scenario"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: project-retrospective
+    status: planned
+    activation: "After milestone or repeated failure"
+    expectedOutcome: "Evidence-based retrospective and corrective proposals are produced"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: recurring-mistake-analysis
+    status: planned
+    activation: "When similar failures recur"
+    expectedOutcome: "Occurrences are grouped and deterministic corrections proposed"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: lesson-maintenance
+    status: planned
+    activation: "When a retrospective lesson is approved"
+    expectedOutcome: "Lesson provenance, scope and effectiveness check are recorded"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: architectural-audit
+    status: planned
+    activation: "At milestone or targeted architecture review"
+    expectedOutcome: "Revision-bound findings against approved boundaries are produced"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: strategic-alignment-audit
+    status: planned
+    activation: "At milestone or roadmap review"
+    expectedOutcome: "Delivered outcomes are compared with goals and drift identified"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.
+  - id: specification-integrity-audit
+    status: planned
+    activation: "When specs, changes or implementations may diverge"
+    expectedOutcome: "Contradictions, stale references and unverified claims are reported"
+    implementationGate: Add SKILL.md only when project-specific procedure and deterministic checks are known.

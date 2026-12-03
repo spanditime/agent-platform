@@ -1,0 +1,12 @@
+{
+  "apiVersion": "platform.events/v1alpha1",
+  "source": "forgejo",
+  "eventId": "delivery:fixture-123",
+  "kind": "pull-request-updated",
+  "occurredAt": "2026-12-03T00:00:00Z",
+  "payload": {
+    "repository": "fixture/fixture",
+    "number": 1,
+    "headCommit": "0123456789abcdef0123456789abcdef01234567"
+  }
+}

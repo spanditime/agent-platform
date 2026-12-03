@@ -1,0 +1,81 @@
+apiVersion: agent-platform.dev/v1alpha1
+kind: ProjectGovernancePolicy
+status: approved-target
+source: docs/product/governance.md
+currentEnforcement: manual-until-controls-exist
+rules:
+  - id: GOV-001
+    topic: approved-change
+    requirement: Substantial implementation starts only after a reviewed OpenSpec proposal is approved.
+    currentEnforcement: manual
+    futureEnforcement: control-plane-approval-gate
+  - id: GOV-002
+    topic: material-requirement
+    requirement: Material requirement and roadmap changes require human review in Git before scheduling.
+    currentEnforcement: manual-git-review
+    futureEnforcement: control-plane-provenance-gate
+  - id: GOV-003
+    topic: architecture-decision
+    requirement: Material architecture decisions require a reviewed ADR and human approval.
+    currentEnforcement: manual-git-review
+    futureEnforcement: control-plane-provenance-gate
+  - id: GOV-004
+    topic: independent-verification
+    requirement: Independent validation is required before integration; agent reports alone are not evidence.
+    currentEnforcement: manual
+    futureEnforcement: forgejo-actions-and-control-plane-gate
+  - id: GOV-005
+    topic: protected-stable-branch
+    requirement: Stable branch integration requires human authorization for the reviewed revision.
+    currentEnforcement: manual-unverified-forgejo-settings
+    futureEnforcement: verified-branch-protection-or-restricted-merge-gate
+  - id: GOV-006
+    topic: validation-integrity
+    requirement: Proposed changes may not silently weaken required checks or trusted validation definitions.
+    currentEnforcement: manual-review
+    futureEnforcement: protected-validation-policy
+  - id: GOV-007
+    topic: scope-control
+    requirement: Agents may propose but not self-approve scope expansion or exceptions.
+    currentEnforcement: manual-review
+    futureEnforcement: control-plane-approval-gate
+  - id: GOV-008
+    topic: architecture-integrity
+    requirement: Domain logic remains independent of HTTP, SQL and provider SDKs; boundary changes require review.
+    currentEnforcement: manual-review
+    futureEnforcement: architecture-fitness-checks
+  - id: GOV-009
+    topic: specification-integrity
+    requirement: Approved behavior and implementation remain traceable; unimplemented behavior is not marked delivered.
+    currentEnforcement: openspec-validation-and-manual-review
+    futureEnforcement: specification-verification
+  - id: GOV-010
+    topic: roadmap-alignment
+    requirement: Work links to a goal and milestone; progress reflects merged or verified delivery.
+    currentEnforcement: manual-review
+    futureEnforcement: control-plane-projection
+  - id: GOV-011
+    topic: planning-integrity
+    requirement: Tasks have acceptance criteria, dependencies and verification before execution.
+    currentEnforcement: manual-review
+    futureEnforcement: task-import-validation
+  - id: GOV-012
+    topic: agent-governance
+    requirement: Agents cannot approve their own integration or assert human approval.
+    currentEnforcement: manual-role-boundaries
+    futureEnforcement: separate-credentials-and-approval-gates
+  - id: GOV-013
+    topic: security-and-quality
+    requirement: Untrusted project commands require approved isolation; no credentials in Git, logs or tests.
+    currentEnforcement: manual-review
+    futureEnforcement: isolation-and-secret-controls
+  - id: GOV-014
+    topic: production-mutation
+    requirement: Production or customer system mutation requires explicit authorization.
+    currentEnforcement: manual
+    futureEnforcement: explicit-environment-approval
+  - id: GOV-015
+    topic: change-implementation-log
+    requirement: Each implemented OpenSpec change keeps a concise changelog of actual work, checks and material limitations through archive.
+    currentEnforcement: repository-validation-and-manual-review
+    futureEnforcement: control-plane-change-evidence-check

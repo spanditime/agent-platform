@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Provisional managed-project manifest",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "repository", "knowledge", "developmentEnvironment", "validation", "execution"],
+  "properties": {
+    "apiVersion": {"const": "platform/v1alpha1"},
+    "kind": {"const": "Project"},
+    "metadata": {"type": "object", "required": ["id", "name", "description"], "properties": {
+      "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+      "name": {"type": "string", "minLength": 1},
+      "description": {"type": "string", "minLength": 1}
+    }},
+    "repository": {"type": "object", "required": ["stableBranch"], "properties": {"stableBranch": {"type": "string", "minLength": 1}}},
+    "knowledge": {"type": "object", "required": ["specificationProvider", "specs", "changes", "tasks", "roadmap", "architecture", "lessons"], "properties": {
+      "specificationProvider": {"const": "openspec"},
+      "specs": {"$ref": "#/$defs/relativePath"}, "changes": {"$ref": "#/$defs/relativePath"},
+      "tasks": {"$ref": "#/$defs/relativePath"}, "roadmap": {"$ref": "#/$defs/relativePath"},
+      "architecture": {"$ref": "#/$defs/relativePath"}, "lessons": {"$ref": "#/$defs/relativePath"},
+      "decisions": {"$ref": "#/$defs/relativePath"}
+    }},
+    "developmentEnvironment": {"type": "object", "required": ["provider", "flake", "shell"], "properties": {
+      "provider": {"const": "nix-flake"}, "flake": {"$ref": "#/$defs/relativePath"}, "shell": {"type": "string", "minLength": 1}
+    }},
+    "validation": {"type": "object", "required": ["fast", "full", "integration", "architecture", "specs"], "additionalProperties": {"$ref": "#/$defs/command"}},
+    "execution": {"type": "object", "required": ["profile", "supportedProfiles", "maxParallelAgents"], "properties": {
+      "profile": {"type": "string", "minLength": 1},
+      "supportedProfiles": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+      "maxParallelAgents": {"type": "integer", "minimum": 1}
+    }},
+    "applicationEnvironment": {"type": "object", "properties": {"provider": {"type": "string"}}},
+    "agents": {"type": "object", "properties": {"roles": {"$ref": "#/$defs/relativePath"}, "skills": {"type": "array", "items": {"$ref": "#/$defs/relativePath"}}}},
+    "governance": {"type": "object", "properties": {"policy": {"$ref": "#/$defs/relativePath"}, "auditPolicy": {"$ref": "#/$defs/relativePath"}, "improvementPolicy": {"$ref": "#/$defs/relativePath"}}},
+    "speculation": {"type": "object", "required": ["enabled"], "properties": {"enabled": {"type": "boolean"}, "maxDepth": {"type": "integer", "minimum": 0}, "maxPendingChanges": {"type": "integer", "minimum": 0}}}
+  },
+  "$defs": {
+    "relativePath": {"type": "string", "minLength": 1, "not": {"pattern": "^(?:/|.*(?:^|/)\\.\\.(?:/|$))"}},
+    "command": {"type": "array", "minItems": 2, "items": {"type": "string", "minLength": 1}}
+  }
+}

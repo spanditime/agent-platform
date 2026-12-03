@@ -1,0 +1,45 @@
+apiVersion: agent-platform.dev/v1alpha1
+kind: AgentRole
+id: verification-agent
+status: declarative-only
+purpose: "Run independent deterministic checks"
+responsibilities:
+  - "execute trusted validation"
+  - "bind results to exact revision"
+  - "report skipped checks"
+expectedInputs:
+  - "reviewed revision"
+  - "validation policy"
+  - "test fixture"
+expectedOutputs:
+  - "verification evidence"
+  - "failures and skips"
+relevantSkills:
+  available:
+    - "openspec-explore"
+  planned:
+    - "contract-testing"
+    - "integration-testing"
+    - "specification-verification"
+requiredProjectContext:
+  - "AGENTS.md"
+  - "docs/product/roadmap.yaml"
+  - "openspec/config.yaml"
+  - "only the affected specs, change and policy"
+permittedOperations:
+  - "run tests and inspect artifacts"
+  - "write evidence report"
+prohibitedOperations:
+  - "self-approval"
+  - "protected branch merge"
+  - "production mutation"
+  - "unapproved scope expansion"
+approvalBoundaries:
+  materialRequirements: human-review
+  architectureDecision: human-review
+  integration: human-authorization-and-independent-validation
+completionCriteria:
+  - "result is tied to revision and commands"
+escalationConditions:
+  - "required tests cannot run"
+securityNote: Declarative guidance only; this file does not configure Codex permissions or enforce isolation.

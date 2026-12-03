@@ -1,0 +1,89 @@
+apiVersion: agent-platform.dev/v1alpha1
+kind: Roadmap
+status: approved-target
+source: docs/product/roadmap.md
+currentMilestone: M1
+milestones:
+  - id: M0
+    goalRefs: [G3, G5]
+    status: completed
+    objective: Verify integration interfaces and establish the repository and development foundation.
+    dependsOn: []
+    targetCapabilities: [versioned-integration-evidence, project-supplied-runtime-contract, Go-and-schema-scaffold]
+    acceptanceCriteria: [verified-disposable-examples-and-ADRs, pinned-development-tools, validated-OpenSpec-change-and-contract]
+    sourceRefs: [docs/architecture/repository-layout.md, docs/architecture/execution-and-integration.md]
+    requirementIds: [REQ-WRK-002]
+    changeRefs: [openspec/changes/bootstrap-control-plane]
+  - id: M1
+    goalRefs: [G1, G2, G4, G5]
+    status: implementation-complete-pending-review
+    objective: Deliver one authorized bootstrap task through independent CI and human merge.
+    dependsOn: [M0]
+    targetCapabilities: [project-registry, worker-management, integration-gates]
+    acceptanceCriteria: [API-only-task-flow, restart-recovery, duplicate-event-safety, unauthorized-merge-rejection]
+    sourceRefs: [docs/product/project-contract.md, docs/architecture/api.md, docs/architecture/execution-and-integration.md]
+    requirementIds: [REQ-PRJ-001, REQ-PRJ-002, REQ-WRK-001, REQ-WRK-002, REQ-INT-001, REQ-INT-002]
+    changeRefs: [openspec/changes/bootstrap-control-plane]
+  - id: M2
+    goalRefs: [G1, G2]
+    status: planned
+    objective: Schedule independent and dependent tasks continuously with safe recovery.
+    dependsOn: [M1]
+    targetCapabilities: [dependency-DAG, conflict-keys, quotas, cancellation, retry, leases, n8n-feedback]
+    acceptanceCriteria: [two-independent-tasks, blocked-dependent-task, review-correction, crash-recovery]
+    sourceRefs: [docs/architecture/scheduling-and-workers.md]
+    changeRefs: []
+  - id: M3
+    goalRefs: [G3, G5]
+    status: planned
+    objective: Import approved Git-backed project knowledge and retain traceability.
+    dependsOn: [M2]
+    targetCapabilities: [Git-task-import, OpenSpec-proposals, requirement-analysis, roadmap-projections]
+    acceptanceCriteria: [requirement-to-task-traceability, invalid-graph-and-manifest-rejection]
+    sourceRefs: [docs/product/project-contract.md]
+    changeRefs: []
+  - id: M4
+    goalRefs: [G1, G2]
+    status: planned
+    objective: Enable bounded speculative draft work with safe reconciliation.
+    dependsOn: [M3]
+    targetCapabilities: [pinned-upstream-revisions, stale-propagation, approval-invalidation]
+    acceptanceCriteria: [upstream-rejection, squash-merge, conflict-and-stable-movement-tests]
+    sourceRefs: [docs/architecture/execution-and-integration.md]
+    changeRefs: []
+  - id: M5
+    goalRefs: [G2]
+    status: planned
+    objective: Provision restricted application test environments and clean them up.
+    dependsOn: [M4]
+    targetCapabilities: [typed-provisioning, multi-service-tests, TTL-and-cleanup]
+    acceptanceCriteria: [no-port-or-volume-collisions, no-privileged-agent-socket]
+    sourceRefs: [docs/architecture/isolation-and-environments.md]
+    changeRefs: []
+  - id: M6
+    goalRefs: [G1, G2]
+    status: planned
+    objective: Learn from attempts and schedule approved corrective work.
+    dependsOn: [M5]
+    targetCapabilities: [structured-lessons, retrospectives, improvement-effectiveness]
+    acceptanceCriteria: [approved-corrective-task, effectiveness-evidence]
+    sourceRefs: [docs/product/governance.md]
+    changeRefs: []
+  - id: M7
+    goalRefs: [G2, G3]
+    status: planned
+    objective: Audit alignment, architecture, quality and agent governance independently.
+    dependsOn: [M6]
+    targetCapabilities: [scoped-findings, fitness-functions, remediation-verification]
+    acceptanceCriteria: [evidence-based-findings, scoped-blocking-under-policy]
+    sourceRefs: [docs/product/governance.md]
+    changeRefs: []
+  - id: M8
+    goalRefs: [G1, G5]
+    status: planned
+    objective: Scale to multiple projects and workers and dogfood controlled releases.
+    dependsOn: [M7]
+    targetCapabilities: [fairness, multi-project-isolation, release-packaging]
+    acceptanceCriteria: [multiple-projects-and-workers, controlled-dogfooding]
+    sourceRefs: [docs/product/roadmap.md]
+    changeRefs: []

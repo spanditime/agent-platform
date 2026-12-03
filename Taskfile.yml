@@ -1,0 +1,62 @@
+version: '3'
+
+tasks:
+  dev:
+    desc: Enter the pinned development environment
+    cmds:
+      - nix develop
+  build:
+    desc: Compile the current Go executables
+    cmds:
+      - go build ./cmd/...
+  test:
+    desc: Run Go unit tests
+    cmds:
+      - go test ./...
+  lint:
+    desc: Run Go vet
+    cmds:
+      - go vet ./...
+  validate:project:
+    desc: Validate the provisional project contract, roles, skills and roadmap
+    cmds:
+      - node scripts/validate-project.mjs
+      - check-jsonschema --schemafile contracts/project/schema.json project.yaml
+  validate:specs:
+    desc: Validate proposed OpenSpec changes
+    cmds:
+      - openspec validate --changes
+  validate:contracts:
+    desc: Validate JSON Schema definitions and normalized event fixtures
+    cmds:
+      - check-jsonschema --check-metaschema contracts/project/schema.json contracts/task/schema.json contracts/job/schema.json contracts/result/schema.json contracts/finding/schema.json contracts/event/normalized.schema.json integrations/n8n/configuration.schema.json
+      - check-jsonschema --schemafile contracts/event/normalized.schema.json tests/fixtures/n8n/telegram-approval-event.json tests/fixtures/n8n/forgejo-pr-event.json
+      - yq -o=json . contracts/openapi.yaml > /dev/null
+  validate:migrations:
+    desc: Apply SQL migrations to a disposable PostgreSQL cluster
+    cmds:
+      - bash scripts/validate-migrations.sh
+  validate:postgres:
+    desc: Exercise API, claims and gates against disposable PostgreSQL
+    cmds:
+      - bash scripts/test-postgres.sh
+  validate:integration:
+    desc: Exercise disposable OpenCode, worker, Forgejo and Actions fixtures
+    cmds:
+      - bash scripts/test-worker-fixture.sh
+      - bash tests/fixtures/opencode/m1-mock-success.sh
+      - bash tests/fixtures/forgejo/m0-api.sh
+      - bash tests/fixtures/forgejo/m1-runner.sh
+  validate:architecture:
+    desc: Check documentation and repository hygiene
+    cmds:
+      - git diff --check
+      - test -f project.yaml
+      - test -f docs/product/roadmap.yaml
+      - test -f docs/governance/policy.yaml
+  validate:fast:
+    deps: [validate:project, validate:specs, validate:contracts, validate:architecture, test, lint]
+    desc: Run available fast checks
+  validate:full:
+    deps: [validate:fast, validate:migrations, validate:postgres, validate:integration]
+    desc: Run all disposable local checks

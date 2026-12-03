@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Audit finding v1alpha1",
+  "type": "object",
+  "required": ["id", "evidence", "sourceRevision", "severity", "affectedScope", "remediation", "resolutionCriteria"],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "evidence": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "sourceRevision": {"type": "string", "minLength": 1},
+    "severity": {"type": "string", "enum": ["critical", "high", "medium", "low"]},
+    "affectedScope": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "remediation": {"type": "string", "minLength": 1},
+    "resolutionCriteria": {"type": "string", "minLength": 1}
+  }
+}

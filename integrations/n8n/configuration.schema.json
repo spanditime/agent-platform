@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Optional n8n integration configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["controlPlaneUrl", "credentialReference"],
+  "properties": {
+    "controlPlaneUrl": { "type": "string", "format": "uri", "description": "Authenticated control-plane API base URL" },
+    "credentialReference": { "type": "string", "minLength": 1, "description": "External secret reference; never a credential value" }
+  }
+}

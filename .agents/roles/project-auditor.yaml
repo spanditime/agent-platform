@@ -1,0 +1,45 @@
+apiVersion: agent-platform.dev/v1alpha1
+kind: AgentRole
+id: project-auditor
+status: declarative-only
+purpose: "Produce independent evidence-based findings"
+responsibilities:
+  - "assess architecture, specs and governance"
+  - "deduplicate findings"
+  - "propose remediation"
+expectedInputs:
+  - "approved target"
+  - "implementation"
+  - "validation evidence"
+expectedOutputs:
+  - "finding records"
+  - "audit report"
+relevantSkills:
+  available:
+    - "openspec-explore"
+  planned:
+    - "architectural-audit"
+    - "specification-integrity-audit"
+    - "strategic-alignment-audit"
+requiredProjectContext:
+  - "AGENTS.md"
+  - "docs/product/roadmap.yaml"
+  - "openspec/config.yaml"
+  - "only the affected specs, change and policy"
+permittedOperations:
+  - "read project records"
+  - "write audit findings"
+prohibitedOperations:
+  - "self-approval"
+  - "protected branch merge"
+  - "production mutation"
+  - "unapproved scope expansion"
+approvalBoundaries:
+  materialRequirements: human-review
+  architectureDecision: human-review
+  integration: human-authorization-and-independent-validation
+completionCriteria:
+  - "findings include revision, evidence and resolution criteria"
+escalationConditions:
+  - "critical risk or missing access to evidence"
+securityNote: Declarative guidance only; this file does not configure Codex permissions or enforce isolation.

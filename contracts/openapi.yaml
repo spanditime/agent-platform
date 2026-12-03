@@ -1,0 +1,238 @@
+openapi: 3.1.0
+info:
+  title: Agent Platform M1 API
+  version: 0.1.0
+  description: Implemented bootstrap control-plane routes. Unknown /v1 routes return 501.
+servers:
+  - url: http://127.0.0.1:8080
+components:
+  securitySchemes:
+    adminBearer:
+      type: http
+      scheme: bearer
+      description: AP_ADMIN_TOKEN
+    workerBearer:
+      type: http
+      scheme: bearer
+      description: AP_WORKER_TOKEN
+    forgejoSignature:
+      type: apiKey
+      in: header
+      name: X-Forgejo-Signature
+      description: HMAC-SHA256 hex over the raw body; X-Forgejo-Delivery is also required.
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+    ProjectRegistration:
+      type: object
+      required: [id, repositoryUrl, credentialRef, stableBranch, sourceRevision]
+      properties:
+        id: {type: string}
+        repositoryUrl: {type: string}
+        credentialRef: {type: string}
+        stableBranch: {type: string}
+        sourceRevision: {type: string, pattern: '^[0-9a-f]{40,64}$'}
+    BootstrapTask:
+      type: object
+      required: [id, revision, sourceCommit, bootstrap, definition]
+      properties:
+        id: {type: string}
+        revision: {type: integer, minimum: 1}
+        sourceCommit: {type: string, pattern: '^[0-9a-f]{40,64}$'}
+        bootstrap: {const: true}
+        definition: {type: object}
+    Approval:
+      type: object
+      required: [jobId, reviewedCommit, actorRef, source, evidence]
+      properties:
+        jobId: {type: string}
+        reviewedCommit: {type: string, pattern: '^[0-9a-f]{40,64}$'}
+        actorRef: {type: string}
+        source: {const: api-human}
+        evidence: {type: object}
+    WorkerRegistration:
+      type: object
+      required: [id, capabilities]
+      properties:
+        id: {type: string}
+        capabilities: {type: object}
+    LeaseToken:
+      type: object
+      required: [fencingToken]
+      properties:
+        fencingToken: {type: integer, minimum: 1}
+    Completion:
+      type: object
+      required: [fencingToken, exitStatus, result]
+      properties:
+        fencingToken: {type: integer, minimum: 1}
+        exitStatus: {type: integer}
+        result: {type: object}
+    Publication:
+      type: object
+      required: [branch, headCommit, title]
+      properties:
+        branch: {type: string}
+        headCommit: {type: string, pattern: '^[0-9a-f]{40,64}$'}
+        title: {type: string}
+paths:
+  /healthz:
+    get:
+      operationId: health
+      responses:
+        '200': {description: Process alive}
+  /readyz:
+    get:
+      operationId: ready
+      responses:
+        '200': {description: PostgreSQL reachable}
+        '503': {description: PostgreSQL unavailable}
+  /v1/projects:
+    post:
+      operationId: registerProject
+      security: [{adminBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProjectRegistration'}}}}
+      responses:
+        '201': {description: Registered}
+        '400': {description: Invalid project}
+        '401': {description: Unauthorized}
+        '409': {description: Project exists}
+    get:
+      operationId: listProjects
+      security: [{adminBearer: []}]
+      responses:
+        '200': {description: Project registrations}
+        '401': {description: Unauthorized}
+  /v1/projects/{id}:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: getProject
+      security: [{adminBearer: []}]
+      responses:
+        '200': {description: Project registration}
+        '401': {description: Unauthorized}
+        '404': {description: Project missing}
+  /v1/projects/{id}/tasks:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: submitBootstrapTask
+      security: [{adminBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BootstrapTask'}}}}
+      responses:
+        '201': {description: Task revision and job created}
+        '400': {description: Invalid or unmarked task}
+        '401': {description: Unauthorized}
+        '409': {description: Task revision exists}
+  /v1/tasks/{id}:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: getTaskRevisions
+      security: [{adminBearer: []}]
+      responses:
+        '200': {description: Task revisions and job states}
+        '401': {description: Unauthorized}
+        '404': {description: Task missing}
+  /v1/approvals:
+    post:
+      operationId: recordApproval
+      security: [{adminBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Approval'}}}}
+      responses:
+        '201': {description: Revision bound approval recorded}
+        '400': {description: Invalid approval}
+        '401': {description: Unauthorized}
+    get:
+      operationId: listApprovals
+      security: [{adminBearer: []}]
+      parameters: [{name: jobId, in: query, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Approval records}
+        '400': {description: jobId missing}
+        '401': {description: Unauthorized}
+  /v1/workers/register:
+    post:
+      operationId: registerWorker
+      security: [{workerBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WorkerRegistration'}}}}
+      responses:
+        '200': {description: Worker registered}
+        '400': {description: Invalid worker}
+        '401': {description: Unauthorized}
+  /v1/workers/{id}/claim:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: claimJob
+      security: [{workerBearer: []}]
+      responses:
+        '200': {description: Fenced claim with immutable task and baseline}
+        '204': {description: No eligible job}
+        '401': {description: Unauthorized}
+        '404': {description: Worker missing}
+  /v1/attempts/{id}/heartbeat:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: heartbeatAttempt
+      security: [{workerBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LeaseToken'}}}}
+      responses:
+        '200': {description: Lease extended}
+        '400': {description: Invalid token}
+        '401': {description: Unauthorized}
+        '409': {description: Stale lease}
+  /v1/attempts/{id}/complete:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: completeAttempt
+      security: [{workerBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Completion'}}}}
+      responses:
+        '200': {description: Attempt result recorded}
+        '400': {description: Invalid completion}
+        '401': {description: Unauthorized}
+        '409': {description: Stale lease or completion}
+  /v1/jobs/{id}:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: getJob
+      security: [{adminBearer: []}]
+      responses:
+        '200': {description: Execution and integration state}
+        '401': {description: Unauthorized}
+        '404': {description: Job missing}
+  /v1/jobs/{id}/publish:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: publishDraftPR
+      security: [{adminBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Publication'}}}}
+      responses:
+        '200': {description: Existing publication recovered}
+        '201': {description: Draft PR published}
+        '401': {description: Unauthorized}
+        '409': {description: Head or protection mismatch}
+        '502': {description: Forgejo publication failed}
+  /v1/jobs/{id}/reconcile:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: reconcileJob
+      security: [{adminBearer: []}]
+      responses:
+        '200': {description: Observed PR, review, CI and merge state}
+        '401': {description: Unauthorized}
+        '404': {description: Publication missing}
+        '409': {description: Protection unverified}
+        '502': {description: Forgejo observation failed}
+  /v1/events/forgejo:
+    post:
+      operationId: recordForgejoDelivery
+      security: [{forgejoSignature: []}]
+      parameters: [{name: X-Forgejo-Delivery, in: header, required: true, schema: {type: string}}]
+      responses:
+        '201': {description: Signed delivery recorded}
+        '200': {description: Duplicate delivery}
+        '400': {description: Invalid delivery or payload}
+        '401': {description: Invalid signature}
+        '503': {description: Webhook unavailable}

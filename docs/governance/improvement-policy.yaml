@@ -1,0 +1,20 @@
+apiVersion: agent-platform.dev/v1alpha1
+kind: ImprovementPolicy
+status: proposed-structured-view
+source: docs/product/governance.md
+currentEnforcement: manual
+retrospectiveTriggers: [milestone-completion, repeated-failure, recurring-review-feedback, significant-delay]
+recurrenceDetection:
+  compare: [failureCause, affectedComponent, reviewFinding]
+  requireEvidenceFromMultipleOccurrences: true
+lesson:
+  stableIdPrefix: LES-
+  requiredFields: [id, evidence, cause, scope, approvedCorrection, effectivenessCheck]
+correctiveAction:
+  preferred: [regression-test, deterministic-rule, permission-constraint]
+  taskApprovalRequired: true
+  backlog: planning/tasks
+  prohibitPromptOnlyFixWhenDeterministicControlIsPossible: true
+effectiveness:
+  required: true
+  check: Compare recurrence and validation evidence after corrective work lands.

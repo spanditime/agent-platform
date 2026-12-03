@@ -1,0 +1,13 @@
+status: approved-target
+sourceRefs: [docs/product/scope.md, docs/product/vision.md]
+goals:
+  - id: G1
+    statement: Schedule eligible approved work continuously while resources exist.
+  - id: G2
+    statement: Require independent validation and human authorization before code integration.
+  - id: G3
+    statement: Keep approved project knowledge in one authoritative Git repository.
+  - id: G4
+    statement: Operate the core platform through its API without n8n.
+  - id: G5
+    statement: Use this repository as a managed-project contract fixture before platform automation exists.

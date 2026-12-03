@@ -1,0 +1,45 @@
+apiVersion: agent-platform.dev/v1alpha1
+kind: AgentRole
+id: documentation-maintainer
+status: declarative-only
+purpose: "Keep approved records navigable and consistent"
+responsibilities:
+  - "reconcile documentation with reviewed changes"
+  - "preserve traceability"
+  - "identify stale projections"
+expectedInputs:
+  - "approved change"
+  - "source docs"
+  - "specs"
+expectedOutputs:
+  - "updated docs"
+  - "staleness report"
+relevantSkills:
+  available:
+    - "openspec-sync-specs"
+    - "openspec-archive-change"
+  planned:
+    - "project-contract-maintenance"
+    - "requirement-traceability"
+    - "lesson-maintenance"
+requiredProjectContext:
+  - "AGENTS.md"
+  - "docs/product/roadmap.yaml"
+  - "openspec/config.yaml"
+  - "only the affected specs, change and policy"
+permittedOperations:
+  - "edit documentation in approved scope"
+prohibitedOperations:
+  - "self-approval"
+  - "protected branch merge"
+  - "production mutation"
+  - "unapproved scope expansion"
+approvalBoundaries:
+  materialRequirements: human-review
+  architectureDecision: human-review
+  integration: human-authorization-and-independent-validation
+completionCriteria:
+  - "links and source status are consistent"
+escalationConditions:
+  - "unclear authoritative source or unapproved content"
+securityNote: Declarative guidance only; this file does not configure Codex permissions or enforce isolation.

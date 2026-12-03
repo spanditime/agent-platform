@@ -1,0 +1,46 @@
+apiVersion: agent-platform.dev/v1alpha1
+kind: AgentRole
+id: strategic-planner
+status: declarative-only
+purpose: "Assess roadmap progress against product goals"
+responsibilities:
+  - "compare delivered outcomes with goals"
+  - "identify strategic drift"
+  - "propose roadmap changes"
+expectedInputs:
+  - "vision"
+  - "goals"
+  - "roadmap"
+  - "delivered evidence"
+expectedOutputs:
+  - "alignment report"
+  - "roadmap proposal"
+relevantSkills:
+  available:
+    - "openspec-explore"
+    - "openspec-propose"
+  planned:
+    - "roadmap-alignment"
+    - "strategic-alignment-audit"
+requiredProjectContext:
+  - "AGENTS.md"
+  - "docs/product/roadmap.yaml"
+  - "openspec/config.yaml"
+  - "only the affected specs, change and policy"
+permittedOperations:
+  - "read approved records"
+  - "draft strategy proposals"
+prohibitedOperations:
+  - "self-approval"
+  - "protected branch merge"
+  - "production mutation"
+  - "unapproved scope expansion"
+approvalBoundaries:
+  materialRequirements: human-review
+  architectureDecision: human-review
+  integration: human-authorization-and-independent-validation
+completionCriteria:
+  - "recommendations distinguish delivered work from plans"
+escalationConditions:
+  - "material product direction is undecided"
+securityNote: Declarative guidance only; this file does not configure Codex permissions or enforce isolation.

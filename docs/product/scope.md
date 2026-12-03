@@ -1,0 +1,7 @@
+# Scope and invariants
+
+Build a reusable, self-hosted Go application that schedules autonomous software development and governance workloads. A running installation registers projects and executes jobs continuously while eligible work and resources exist. The control-plane API alone supports project registration, task submission, agent execution and approval management. Human decisions may arrive through that API, Telegram (via n8n) or Forgejo pull requests. No agent may authorize its own integration.
+
+The source repository contains application code, default workflows, shared agent roles/skills, schemas, tests and packaging interfaces. Installation-specific projects, endpoints, secrets, resource limits and runtime data are supplied externally. Do not provision Forgejo, n8n, PostgreSQL, Ollama or host infrastructure inside application business logic. Do not build a replacement Git forge, CI engine, LLM runtime or workflow engine. No automatic production deployment or self-upgrade.
+
+Selected integrations: Forgejo and Actions Runner, PostgreSQL, OpenCode supplied by each managed project development environment, Ollama and configurable cloud models, MCP, OpenSpec, Git, Nix devShell and Taskfile. n8n is the selected optional deployment integration layer. Native/systemd execution is the initial target; containers and VMs are optional backends. GitHub mirroring and backups belong to deployment infrastructure, not the scheduler. No mandatory RAG.

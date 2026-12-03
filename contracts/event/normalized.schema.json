@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Proposed normalized ingress event v1alpha1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "source", "eventId", "kind", "occurredAt", "payload"],
+  "properties": {
+    "apiVersion": {"const": "platform.events/v1alpha1"},
+    "source": {"type": "string", "minLength": 1},
+    "eventId": {"type": "string", "minLength": 1},
+    "kind": {"type": "string", "minLength": 1},
+    "occurredAt": {"type": "string", "format": "date-time"},
+    "actorRef": {"type": "string", "minLength": 1},
+    "payload": {"type": "object"}
+  }
+}

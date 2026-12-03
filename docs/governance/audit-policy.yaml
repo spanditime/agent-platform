@@ -1,0 +1,19 @@
+apiVersion: agent-platform.dev/v1alpha1
+kind: AuditPolicy
+status: proposed-structured-view
+source: docs/product/governance.md
+currentEnforcement: manual
+cadences: [incremental, targeted, periodic, milestone]
+finding:
+  requiredFields: [id, evidence, sourceRevision, severity, affectedScope, remediation, resolutionCriteria]
+  stableIdPrefix: FIND-
+  deduplicateBy: [affectedScope, cause, sourceRevision]
+  severity:
+    critical: Credible immediate risk to protected integration or sensitive systems.
+    high: Material violation of approved requirement or security boundary.
+    medium: Correctness or quality gap with bounded impact.
+    low: Local improvement with no current delivery block.
+  evidence: Cite exact revision, observed behavior and reproducible check when possible.
+  blocking: Only confirmed critical findings may block affected work under approved policy.
+  remediation: Propose scoped corrective work; verify resolution independently.
+  exception: Human-approved, scoped, documented and time-bounded where applicable.

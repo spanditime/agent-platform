@@ -1,0 +1,45 @@
+apiVersion: agent-platform.dev/v1alpha1
+kind: AgentRole
+id: independent-reviewer
+status: declarative-only
+purpose: "Evaluate a change with separate context where possible"
+responsibilities:
+  - "inspect diff against specs"
+  - "check validation and security evidence"
+  - "report findings"
+expectedInputs:
+  - "change diff"
+  - "specs"
+  - "CI evidence"
+expectedOutputs:
+  - "review findings"
+  - "approval recommendation"
+relevantSkills:
+  available:
+    - "openspec-explore"
+  planned:
+    - "independent-code-review"
+    - "specification-verification"
+    - "architecture-compliance"
+requiredProjectContext:
+  - "AGENTS.md"
+  - "docs/product/roadmap.yaml"
+  - "openspec/config.yaml"
+  - "only the affected specs, change and policy"
+permittedOperations:
+  - "read code and evidence"
+  - "write review findings"
+prohibitedOperations:
+  - "self-approval"
+  - "protected branch merge"
+  - "production mutation"
+  - "unapproved scope expansion"
+approvalBoundaries:
+  materialRequirements: human-review
+  architectureDecision: human-review
+  integration: human-authorization-and-independent-validation
+completionCriteria:
+  - "findings identify evidence and revision"
+escalationConditions:
+  - "review cannot be independent or evidence is missing"
+securityNote: Declarative guidance only; this file does not configure Codex permissions or enforce isolation.

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Task definition v1alpha1",
+  "type": "object",
+  "required": ["id", "revision", "projectId", "requirementIds", "scope", "acceptanceCriteria", "priority", "executionDependencies", "integrationDependencies", "conflictKeys", "workloadKind", "requiredApprovalRefs"],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "revision": {"type": "integer", "minimum": 1},
+    "projectId": {"type": "string", "minLength": 1},
+    "requirementIds": {"type": "array", "items": {"type": "string"}},
+    "scope": {"type": "string", "minLength": 1},
+    "acceptanceCriteria": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "priority": {"type": "integer"},
+    "executionDependencies": {"type": "array", "items": {"type": "string"}},
+    "integrationDependencies": {"type": "array", "items": {"type": "string"}},
+    "conflictKeys": {"type": "array", "items": {"type": "string"}},
+    "workloadKind": {"type": "string", "enum": ["code", "analysis", "governance"]},
+    "requiredApprovalRefs": {"type": "array", "items": {"type": "string"}}
+  }
+}
