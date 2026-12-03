@@ -54,6 +54,10 @@ tasks:
       - test -f project.yaml
       - test -f docs/product/roadmap.yaml
       - test -f docs/governance/policy.yaml
+  validate:packaging:
+    desc: Build flake packages and evaluate service modules
+    cmds:
+      - nix flake check
   validate:fast:
     deps: [validate:project, validate:specs, validate:contracts, validate:architecture, test, lint]
     desc: Run available fast checks

@@ -1,0 +1,9 @@
+# Implementation log
+
+- Verified the locked development shell resolves Go 1.27.4 with `nix eval`; no nixpkgs pin change is needed.
+- Added control-plane and agent-worker packages with the verified fixed Go module hash. `nix build --offline --no-link .#control-plane .#agent-worker` passed; both output directories contain their named executables.
+- Added package checks and `task validate:packaging`. `nix flake check --offline` and the Taskfile target passed on x86_64-linux. Temporarily replacing the control-plane command path with a nonexistent fixture made both fail; the source was restored. Added build and deployment-limit guidance in `docs/architecture/deployment-packaging.md`.
+- Added independent control-plane and agent-worker NixOS modules with package overrides, runtime settings, environment-file paths and dynamic service identities. Module checks evaluated enabled and disabled cases, package overrides and worker environment without database credentials. Inspected the generated control-plane unit: it contains `/run/secrets/control-plane.env`, not secret values. Database provisioning, Nix daemon permissions and worker runtime isolation remain operator prerequisites.
+- Configured the worker unit to restart after clean one-claim exits, with a five-second delay, so it continues polling through systemd.
+- Exported both modules and evaluation checks. `nix flake check --offline` and `task validate:packaging` passed. Only x86_64-linux builds ran locally; aarch64-linux requires a compatible builder.
+- Final validation: `task validate:fast`, `task validate:packaging`, and `git diff --check` passed. Nix evaluation confirmed `devShells.default` is present and `packages.environment-worker` is absent. Full PostgreSQL and external integration targets were not run for this packaging-only change; no live deployment was tested.
