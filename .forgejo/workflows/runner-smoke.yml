@@ -1,0 +1,7 @@
+name: Runner smoke test
+on: [push]
+jobs:
+  test:
+    runs-on: native
+    steps:
+      - run: echo "Forgejo runner works"
