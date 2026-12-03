@@ -2,15 +2,15 @@
 set -euo pipefail
 fixture_dir="$(mktemp -d /tmp/agent-platform-m1-worker.XXXXXX)"
 cleanup() {
-  kill "${control_pid:-}" 2>/dev/null || true
-  wait "${control_pid:-}" 2>/dev/null || true
+  kill "${control_pid:-}" "${mock_pid:-}" 2>/dev/null || true
+  wait "${control_pid:-}" "${mock_pid:-}" 2>/dev/null || true
   if [[ -f "$fixture_dir/data/postmaster.pid" ]]; then pg_ctl -D "$fixture_dir/data" -m immediate stop >/dev/null 2>&1 || true; fi
   rm -rf "$fixture_dir"
 }
 trap cleanup EXIT
 initdb -D "$fixture_dir/data" --no-instructions --auth=trust >/dev/null
 pg_ctl -D "$fixture_dir/data" -o "-c listen_addresses='' -c unix_socket_directories=$fixture_dir -p 55434" -l "$fixture_dir/server.log" start >/dev/null
-psql -X -h "$fixture_dir" -p 55434 -d postgres -v ON_ERROR_STOP=1 -f migrations/000001_bootstrap.up.sql >/dev/null
+for migration in migrations/*.up.sql; do psql -X -h "$fixture_dir" -p 55434 -d postgres -v ON_ERROR_STOP=1 -f "$migration" >/dev/null; done
 go build -o "$fixture_dir/control-plane" ./cmd/control-plane
 go build -o "$fixture_dir/agent-worker" ./cmd/agent-worker
 mkdir "$fixture_dir/repo"
@@ -20,7 +20,10 @@ git -C "$fixture_dir/repo" -c user.name=Fixture -c user.email=fixture@example.in
 git -C "$fixture_dir/repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm baseline
 baseline="$(git -C "$fixture_dir/repo" rev-parse HEAD)"
 export AP_DATABASE_URL="postgresql://localhost/postgres?host=$fixture_dir&port=55434"
-export AP_LISTEN_ADDR=127.0.0.1:39124 AP_ADMIN_TOKEN=fixture-admin AP_WORKER_TOKEN=fixture-worker
+export AP_LISTEN_ADDR=127.0.0.1:39124 AP_ADMIN_TOKEN=fixture-admin
+export AP_CHATGPT_CREDENTIAL_KEY="$(head -c 32 /dev/urandom | base64 -w0)"
+export AP_CHATGPT_INFERENCE_URL=http://127.0.0.1:39125/v1/responses
+node -e 'require("http").createServer((req,res)=>{res.statusCode=400;res.end("fixture rejected")}).listen(39125,"127.0.0.1")' >"$fixture_dir/mock.log" 2>&1 & mock_pid=$!
 unset AP_INTEGRATION_TOKEN
 "$fixture_dir/control-plane" >"$fixture_dir/control.log" 2>&1 & control_pid=$!
 for _ in $(seq 1 50); do
@@ -28,14 +31,20 @@ for _ in $(seq 1 50); do
   sleep 0.1
 done
 curl -fsS -X POST http://127.0.0.1:39124/v1/projects -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data "{\"id\":\"fixture\",\"repositoryUrl\":\"$fixture_dir/repo\",\"credentialRef\":\"none\",\"stableBranch\":\"main\",\"sourceRevision\":\"$baseline\"}" >/dev/null
-curl -fsS -X POST http://127.0.0.1:39124/v1/projects/fixture/tasks -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data "{\"id\":\"work\",\"revision\":1,\"sourceCommit\":\"$baseline\",\"bootstrap\":true,\"definition\":{\"id\":\"work\",\"revision\":1,\"projectId\":\"fixture\",\"scope\":\"Respond with one word\"}}" >/dev/null
+curl -fsS -X POST http://127.0.0.1:39124/v1/projects/fixture/tasks -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data "{\"id\":\"work\",\"revision\":1,\"sourceCommit\":\"$baseline\",\"bootstrap\":true,\"definition\":{\"id\":\"work\",\"revision\":1,\"projectId\":\"fixture\",\"scope\":\"Respond with one word\",\"workloadKind\":\"development\"}}" >/dev/null
+curl -fsS -X POST http://127.0.0.1:39124/v1/models -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data '{"id":"fixture-model","modelSlug":"gpt-5.3-codex","enabled":true}' >/dev/null
+curl -fsS -X PUT http://127.0.0.1:39124/v1/projects/fixture/models/development -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data '{"modelId":"fixture-model"}' >/dev/null
+ciphertext="$(node tests/fixtures/chatgpt/seed-local-connection.mjs)"
+psql -X -h "$fixture_dir" -p 55434 -d postgres -v ON_ERROR_STOP=1 -c "INSERT INTO chatgpt_connections(id,client_id,host_id,subject,email,scopes,token_ciphertext,expires_at,revision) VALUES('default','oaiapp_fixture','fixture','fixture','fixture@example.invalid',ARRAY['chatgpt.tokens.use.direct'],decode('$ciphertext','hex'),now()+interval '1 hour',1)" >/dev/null
+curl -fsS -X POST http://127.0.0.1:39124/v1/workers -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data '{"id":"fixture-worker"}' >"$fixture_dir/enrollment.json"
+enrollment_token="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).enrollmentToken)' "$fixture_dir/enrollment.json")"
 set +e
-AP_CONTROL_PLANE_URL=http://127.0.0.1:39124 AP_WORKER_ID=fixture-worker AP_EXECUTION_PROFILE=disposable-fixture AP_WORKER_MODEL=invalid/none "$fixture_dir/agent-worker" >"$fixture_dir/worker.log" 2>&1
+AP_CONTROL_PLANE_URL=http://127.0.0.1:39124 AP_WORKER_ID=fixture-worker AP_EXECUTION_PROFILE=disposable-fixture AP_WORKER_ENROLLMENT_TOKEN="$enrollment_token" AP_WORKER_CREDENTIAL_FILE="$fixture_dir/worker-token" "$fixture_dir/agent-worker" >"$fixture_dir/worker.log" 2>&1
 worker_status=$?
 set -e
-if [[ "$worker_status" == 0 ]]; then echo 'Expected invalid model fixture to fail' >&2; exit 1; fi
+if [[ "$worker_status" == 0 ]]; then echo 'Expected mock inference failure' >&2; exit 1; fi
 captured="$(psql -X -A -t -h "$fixture_dir" -p 55434 -d postgres -c "SELECT result->'captured'->>'executableVersion' FROM attempts WHERE state='failed' LIMIT 1")"
-if [[ "$captured" != '2.4.1' ]]; then cat "$fixture_dir/worker.log" >&2; echo "OpenCode version not captured: $captured" >&2; exit 1; fi
+if [[ "$captured" != 2.4.1 ]]; then cat "$fixture_dir/worker.log" >&2; echo "OpenCode version not captured: $captured" >&2; exit 1; fi
 recorded_baseline="$(psql -X -A -t -h "$fixture_dir" -p 55434 -d postgres -c "SELECT result->'captured'->>'baselineCommit' FROM attempts LIMIT 1")"
 if [[ "$recorded_baseline" != "$baseline" ]]; then echo 'Exact baseline not captured' >&2; exit 1; fi
-echo 'API-to-worker fixture captured project-flake OpenCode 2.4.1 and exact baseline (expected invalid-model failure)'
+echo "API-to-worker fixture captured project-flake $captured and exact baseline (expected mock inference failure)"

@@ -1,11 +1,14 @@
 package config
 
 import (
+	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 )
 
@@ -13,13 +16,21 @@ type ControlPlane struct {
 	ListenAddr           string
 	DatabaseURL          string
 	AdminToken           string
-	WorkerToken          string
 	IntegrationToken     string
 	ForgejoURL           string
 	ForgejoAuthorization string
 	ForgejoCIActor       string
 	ForgejoCIContext     string
 	ForgejoWebhookSecret string
+	ForgejoCommitName    string
+	ForgejoCommitEmail   string
+	ChatGPTCredentialKey string
+	ChatGPTKeyFile       string
+	ChatGPTAuthorizeURL  string
+	ChatGPTTokenURL      string
+	ChatGPTJWKSURL       string
+	ChatGPTInferenceURL  string
+	ChatGPTDiscoveryURL  string
 }
 
 func LoadControlPlane() (ControlPlane, error) {
@@ -27,16 +38,32 @@ func LoadControlPlane() (ControlPlane, error) {
 		ListenAddr:           os.Getenv("AP_LISTEN_ADDR"),
 		DatabaseURL:          os.Getenv("AP_DATABASE_URL"),
 		AdminToken:           os.Getenv("AP_ADMIN_TOKEN"),
-		WorkerToken:          os.Getenv("AP_WORKER_TOKEN"),
 		IntegrationToken:     os.Getenv("AP_INTEGRATION_TOKEN"),
 		ForgejoURL:           os.Getenv("AP_FORGEJO_URL"),
 		ForgejoAuthorization: os.Getenv("AP_FORGEJO_AUTHORIZATION"),
 		ForgejoCIActor:       os.Getenv("AP_FORGEJO_CI_ACTOR"),
 		ForgejoCIContext:     os.Getenv("AP_FORGEJO_CI_CONTEXT"),
 		ForgejoWebhookSecret: os.Getenv("AP_FORGEJO_WEBHOOK_SECRET"),
+		ForgejoCommitName:    os.Getenv("AP_FORGEJO_COMMIT_NAME"),
+		ForgejoCommitEmail:   os.Getenv("AP_FORGEJO_COMMIT_EMAIL"),
+		ChatGPTCredentialKey: os.Getenv("AP_CHATGPT_CREDENTIAL_KEY"),
+		ChatGPTKeyFile:       os.Getenv("AP_CHATGPT_KEY_FILE"),
+		ChatGPTInferenceURL:  os.Getenv("AP_CHATGPT_INFERENCE_URL"),
+	}
+	if secretFile := os.Getenv("AP_FORGEJO_AUTHORIZATION_FILE"); secretFile != "" {
+		info, err := os.Lstat(secretFile)
+		if err != nil || !filepath.IsAbs(secretFile) || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+			return config, errors.New("AP_FORGEJO_AUTHORIZATION_FILE: private regular file required")
+		}
+		data, err := os.ReadFile(secretFile)
+		if err != nil { return config, fmt.Errorf("AP_FORGEJO_AUTHORIZATION_FILE: %w", err) }
+		config.ForgejoAuthorization = string(bytes.TrimSpace(data))
 	}
 	if config.ListenAddr == "" {
 		config.ListenAddr = "127.0.0.1:8080"
+	}
+	if config.ChatGPTKeyFile == "" && os.Getenv("STATE_DIRECTORY") != "" {
+		config.ChatGPTKeyFile = os.Getenv("STATE_DIRECTORY") + "/chatgpt-credential.key"
 	}
 	return config, config.Validate()
 }
@@ -53,11 +80,26 @@ func (c ControlPlane) Validate() error {
 	if c.DatabaseURL == "" {
 		return errors.New("AP_DATABASE_URL: required")
 	}
-	if c.AdminToken == "" || c.WorkerToken == "" {
-		return errors.New("AP_ADMIN_TOKEN and AP_WORKER_TOKEN: required")
+	if c.AdminToken == "" {
+		return errors.New("AP_ADMIN_TOKEN: required")
 	}
-	if c.AdminToken == c.WorkerToken || (c.IntegrationToken != "" && (c.AdminToken == c.IntegrationToken || c.WorkerToken == c.IntegrationToken)) {
+	if c.IntegrationToken != "" && c.AdminToken == c.IntegrationToken {
 		return errors.New("API tokens must be distinct")
+	}
+	if c.ChatGPTCredentialKey != "" {
+		key, err := base64.StdEncoding.DecodeString(c.ChatGPTCredentialKey)
+		if err != nil || len(key) != 32 {
+			return errors.New("AP_CHATGPT_CREDENTIAL_KEY: expected base64-encoded 32-byte key")
+		}
+	}
+	if c.ChatGPTKeyFile != "" && !filepath.IsAbs(c.ChatGPTKeyFile) {
+		return errors.New("AP_CHATGPT_KEY_FILE: expected an absolute path")
+	}
+	if c.ChatGPTInferenceURL != "" {
+		endpoint, err := url.Parse(c.ChatGPTInferenceURL)
+		if err != nil || endpoint.Scheme != "http" || endpoint.Hostname() != "127.0.0.1" || endpoint.Path != "/v1/responses" {
+			return errors.New("AP_CHATGPT_INFERENCE_URL: expected loopback fixture Responses URL")
+		}
 	}
 	parsed, err := url.Parse(c.DatabaseURL)
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") || parsed.Hostname() == "" {

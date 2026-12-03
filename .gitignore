@@ -1,0 +1,7 @@
+# Local development environment
+.direnv/
+.envrc
+
+# Locally built binaries
+/agent-worker
+/control-plane

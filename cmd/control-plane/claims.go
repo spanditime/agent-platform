@@ -3,10 +3,13 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/spanditime/agent-platform/internal/adapters/forgejo"
 )
 
 const leaseDuration = 2 * time.Minute
@@ -45,10 +48,6 @@ func reconcileExpired(r *http.Request, tx pgx.Tx) error {
 	return nil
 }
 
-type workerInput struct {
-	ID           string          `json:"id"`
-	Capabilities json.RawMessage `json:"capabilities"`
-}
 type leaseInput struct {
 	FencingToken int64 `json:"fencingToken"`
 }
@@ -58,22 +57,12 @@ type completeInput struct {
 	Result       json.RawMessage `json:"result"`
 }
 
-func (a *api) registerWorker(w http.ResponseWriter, r *http.Request) {
-	var in workerInput
-	if readJSON(w, r, &in) != nil || !identifier.MatchString(in.ID) || !json.Valid(in.Capabilities) {
-		writeError(w, 400, "invalid_worker")
-		return
-	}
-	_, err := a.db.Exec(r.Context(), `INSERT INTO workers(id,capabilities,last_seen_at) VALUES($1,$2,now()) ON CONFLICT(id) DO UPDATE SET capabilities=EXCLUDED.capabilities,last_seen_at=now()`, in.ID, in.Capabilities)
-	if err != nil {
-		writeError(w, 500, "storage_error")
-		return
-	}
-	writeJSON(w, 200, map[string]string{"id": in.ID})
-}
-
 func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 	workerID := r.PathValue("id")
+	if !equalWorkerID(r, workerID) {
+		writeError(w, 403, "wrong_worker")
+		return
+	}
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
 		writeError(w, 500, "storage_error")
@@ -85,7 +74,7 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var registered string
-	if err = tx.QueryRow(r.Context(), `SELECT id FROM workers WHERE id=$1 FOR UPDATE`, workerID).Scan(&registered); errors.Is(err, pgx.ErrNoRows) {
+	if err = tx.QueryRow(r.Context(), `SELECT id FROM workers WHERE id=$1 AND state='active' FOR UPDATE`, workerID).Scan(&registered); errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 404, "worker_not_found")
 		return
 	} else if err != nil {
@@ -108,6 +97,73 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
+	kind, valid := taskWorkload(definition)
+	if !valid {
+		writeError(w, 409, "invalid_workload_kind")
+		return
+	}
+	var modelID, modelName, providerID string
+	var mappingRevision, modelRevision int64
+	err = tx.QueryRow(r.Context(), `SELECT m.model_id,m.revision,c.model_slug,c.revision,c.provider_id FROM project_model_mappings m JOIN model_catalog c ON c.id=m.model_id AND c.enabled=true JOIN task_definitions t ON t.project_id=m.project_id WHERE t.id=$1 AND t.revision=$2 AND m.workload_kind=$3`, taskID, revision, kind).Scan(&modelID, &mappingRevision, &modelName, &modelRevision, &providerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 409, "model_mapping_unavailable")
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	listen := a.cfg.ListenAddr
+	if listen == "" {
+		listen = "127.0.0.1:8080"
+	}
+	host, _, splitErr := net.SplitHostPort(listen)
+	if splitErr != nil || host != "127.0.0.1" {
+		writeError(w, 503, "fixture_loopback_required")
+		return
+	}
+	var connectionRevision int64
+	if providerID == "chatgpt" {
+		_, connectionRevision, err = a.freshChatGPTToken(r.Context())
+	} else {
+		connectionRevision, err = a.apiProviderRevision(r.Context(), providerID)
+	}
+	if err != nil {
+		writeError(w, 409, "provider_connection_unavailable")
+		return
+	}
+	inferenceToken, inferenceHash, err := workerToken()
+	if err != nil {
+		writeError(w, 500, "token_error")
+		return
+	}
+	gitCommitName, gitCommitEmail := a.cfg.ForgejoCommitName, a.cfg.ForgejoCommitEmail
+	if gitCommitName == "" {
+		gitCommitName = "Agent Platform Worker"
+	}
+	if gitCommitEmail == "" {
+		gitCommitEmail = "agent-worker@localhost"
+	}
+	var gitToken string
+	var gitHash []byte
+	var gitURL string
+	if repository, parseErr := url.Parse(repositoryURL); parseErr == nil && (repository.Scheme == "http" || repository.Scheme == "https") {
+		forgejoBase, baseErr := url.Parse(a.cfg.ForgejoURL)
+		if baseErr != nil || repository.Scheme != forgejoBase.Scheme || repository.Host != forgejoBase.Host || repository.User != nil || repository.RawQuery != "" || repository.Fragment != "" || a.cfg.ForgejoAuthorization == "" || a.cfg.ForgejoCommitName == "" || a.cfg.ForgejoCommitEmail == "" {
+			writeError(w, 409, "git_credential_unavailable")
+			return
+		}
+		if _, parseErr = forgejo.RepositoryFromURL(repositoryURL); parseErr != nil {
+			writeError(w, 409, "invalid_forgejo_repository")
+			return
+		}
+		gitToken, gitHash, err = workerToken()
+		if err != nil {
+			writeError(w, 500, "token_error")
+			return
+		}
+		gitURL = "pending"
+	}
 	var token int64
 	if err = tx.QueryRow(r.Context(), `SELECT coalesce(max(fencing_token),0)+1 FROM attempts WHERE job_id=$1`, jobID).Scan(&token); err != nil {
 		writeError(w, 500, "storage_error")
@@ -118,8 +174,11 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "id_error")
 		return
 	}
+	if gitURL != "" {
+		gitURL = "http://" + listen + "/v1/git/" + attemptID + repositoryPath(repositoryURL)
+	}
 	deadline := time.Now().UTC().Add(leaseDuration)
-	_, err = tx.Exec(r.Context(), `INSERT INTO attempts(id,job_id,worker_id,fencing_token,state,baseline_commit,policy_revision,config_revision) VALUES($1,$2,$3,$4,'running',$5,'bootstrap-v1','bootstrap-v1')`, attemptID, jobID, workerID, token, baseline)
+	_, err = tx.Exec(r.Context(), `INSERT INTO attempts(id,job_id,worker_id,fencing_token,state,baseline_commit,policy_revision,config_revision,model_id,model_slug,model_revision,mapping_revision,connection_revision,inference_token_hash,provider_id,git_token_hash) VALUES($1,$2,$3,$4,'running',$5,'bootstrap-v1','bootstrap-v1',$6,$7,$8,$9,$10,$11,$12,$13)`, attemptID, jobID, workerID, token, baseline, modelID, modelName, modelRevision, mappingRevision, connectionRevision, inferenceHash, providerID, gitHash)
 	if err != nil {
 		writeError(w, 500, "storage_error")
 		return
@@ -134,7 +193,13 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"jobId": jobID, "attemptId": attemptID, "fencingToken": token, "taskId": taskID, "taskRevision": revision, "baselineCommit": baseline, "repositoryUrl": repositoryURL, "definition": definition, "policyRevision": "bootstrap-v1", "deadline": deadline})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"jobId": jobID, "attemptId": attemptID, "fencingToken": token, "taskId": taskID, "taskRevision": revision, "baselineCommit": baseline, "repositoryUrl": repositoryURL, "gitURL": gitURL, "gitToken": gitToken, "gitCommitName": gitCommitName, "gitCommitEmail": gitCommitEmail, "definition": definition, "modelId": modelID, "providerId": providerID, "model": modelName, "inferenceToken": inferenceToken, "inferenceURL": "http://" + listen + "/v1/inference/" + attemptID, "policyRevision": "bootstrap-v1", "deadline": deadline})
+}
+
+func repositoryPath(raw string) string {
+	u, _ := url.Parse(raw)
+	return u.EscapedPath()
 }
 
 func (a *api) heartbeat(w http.ResponseWriter, r *http.Request) {
@@ -144,7 +209,7 @@ func (a *api) heartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	deadline := time.Now().UTC().Add(leaseDuration)
-	command, err := a.db.Exec(r.Context(), `UPDATE leases l SET expires_at=$3 FROM attempts a WHERE l.attempt_id=$1 AND l.fencing_token=$2 AND a.id=l.attempt_id AND a.state='running' AND l.expires_at>now()`, r.PathValue("id"), in.FencingToken, deadline)
+	command, err := a.db.Exec(r.Context(), `UPDATE leases l SET expires_at=$3 FROM attempts a WHERE l.attempt_id=$1 AND l.fencing_token=$2 AND a.id=l.attempt_id AND a.worker_id=$4 AND a.state='running' AND l.expires_at>now()`, r.PathValue("id"), in.FencingToken, deadline, authenticatedWorkerID(r))
 	if err != nil {
 		writeError(w, 500, "storage_error")
 		return
@@ -169,7 +234,7 @@ func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	var jobID string
-	err = tx.QueryRow(r.Context(), `SELECT l.job_id FROM leases l JOIN attempts a ON a.id=l.attempt_id WHERE l.attempt_id=$1 AND l.fencing_token=$2 AND l.expires_at>now() AND a.state='running' FOR UPDATE OF l`, r.PathValue("id"), in.FencingToken).Scan(&jobID)
+	err = tx.QueryRow(r.Context(), `SELECT l.job_id FROM leases l JOIN attempts a ON a.id=l.attempt_id WHERE l.attempt_id=$1 AND l.fencing_token=$2 AND l.expires_at>now() AND a.state='running' AND a.worker_id=$3 FOR UPDATE OF l`, r.PathValue("id"), in.FencingToken, authenticatedWorkerID(r)).Scan(&jobID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 409, "stale_lease")
 		return

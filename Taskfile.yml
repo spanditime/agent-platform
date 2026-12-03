@@ -39,11 +39,13 @@ tasks:
   validate:postgres:
     desc: Exercise API, claims and gates against disposable PostgreSQL
     cmds:
+      - bash scripts/test-local-startup.sh
       - bash scripts/test-postgres.sh
   validate:integration:
-    desc: Exercise disposable OpenCode, worker, Forgejo and Actions fixtures
+    desc: Exercise OpenCode worker ChatGPT and DeepSeek paths, Forgejo and Actions fixtures
     cmds:
       - bash scripts/test-worker-fixture.sh
+      - bash scripts/test-deepseek-worker-fixture.sh
       - bash tests/fixtures/opencode/m1-mock-success.sh
       - bash tests/fixtures/forgejo/m0-api.sh
       - bash tests/fixtures/forgejo/m1-runner.sh

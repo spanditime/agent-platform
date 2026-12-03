@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Model settings · Agent Platform</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1rem; color: #17212b; }
+    h1 { line-height: 1.2; }
+    section { border: 1px solid #cbd5df; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+    label { display: block; margin: .75rem 0 .25rem; }
+    input, select { box-sizing: border-box; width: 100%; padding: .6rem; font: inherit; }
+    button { font: inherit; padding: .5rem .85rem; margin: .75rem .5rem 0 0; cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .5; }
+    #message { min-height: 1.5rem; }
+    .hint { color: #516173; font-size: .9rem; }
+  </style>
+  <script src="/assets/chatgpt-settings.js" defer></script>
+</head>
+<body>
+  <h1>Model settings</h1>
+  <p>Connect ChatGPT or an OpenAI-compatible API in the control plane, then choose a model for each project workload.</p>
+  <section>
+    <h2>Administrator access</h2>
+    <label for="admin-token">Admin token</label>
+    <input id="admin-token" type="password" autocomplete="off" spellcheck="false">
+    <p class="hint">Used for this page only. It is not stored by the browser.</p>
+    <button id="refresh" type="button">Load status</button>
+  </section>
+  <section>
+    <h2>Credential key</h2>
+    <p id="key-status">Enter the admin token and load status.</p>
+    <button id="generate" type="button" disabled>Generate key on control plane</button>
+    <label for="import-key">Or import an existing base64 key</label>
+    <input id="import-key" type="password" autocomplete="off" spellcheck="false" placeholder="Base64-encoded 32-byte key">
+    <button id="import" type="button" disabled>Import key</button>
+    <p class="hint">Import is for recovery. A connected account must be unlocked with its original key. Back up the control plane state directory securely.</p>
+  </section>
+  <section>
+    <h2>ChatGPT account</h2>
+    <p id="connection-status">Status not loaded.</p>
+    <button id="connect" type="button" disabled>Sign in with ChatGPT</button>
+  </section>
+  <section>
+    <h2>OpenAI-compatible API</h2>
+    <p class="hint">For DeepSeek, use provider ID <code>deepseek</code> and base URL <code>https://api.deepseek.com</code>. The API key is encrypted on the control plane and is never shown again.</p>
+    <label for="provider-id">Provider ID</label><input id="provider-id" value="deepseek" autocomplete="off">
+    <label for="provider-url">Base URL</label><input id="provider-url" value="https://api.deepseek.com" autocomplete="off">
+    <label for="provider-key">API key</label><input id="provider-key" type="password" autocomplete="off" spellcheck="false">
+    <button id="add-provider" type="button">Connect API</button>
+    <button id="update-provider" type="button">Update connection</button>
+    <p id="provider-status">Providers not loaded.</p>
+  </section>
+  <section>
+    <h2>Catalog model</h2>
+    <label for="model-id">Platform model ID</label><input id="model-id" value="cheap-bugfix" autocomplete="off">
+    <label for="model-provider">Provider ID</label><input id="model-provider" value="deepseek" autocomplete="off">
+    <label for="model-slug">API model name</label><input id="model-slug" value="deepseek-flash" autocomplete="off">
+    <button id="add-model" type="button">Add model</button>
+    <p id="model-status">Models not loaded.</p>
+  </section>
+  <section>
+    <h2>Project model choice</h2>
+    <label for="project-id">Project ID</label><input id="project-id" autocomplete="off">
+    <label for="workload-kind">Task kind</label><select id="workload-kind"><option value="bugfix">bugfix</option><option value="development">development</option><option value="planning">planning</option></select>
+    <label for="mapping-model">Platform model ID</label><input id="mapping-model" value="cheap-bugfix" autocomplete="off">
+    <button id="save-mapping" type="button">Save project choice</button>
+  </section>
+  <p id="message" role="status" aria-live="polite"></p>
+</body>
+</html>

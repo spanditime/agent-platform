@@ -8,13 +8,13 @@ func TestControlPlaneValidate(t *testing.T) {
 		cfg  ControlPlane
 		ok   bool
 	}{
-		{"valid", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", AdminToken: "admin", WorkerToken: "worker", IntegrationToken: "integration"}, true},
-		{"missing database", ControlPlane{ListenAddr: "127.0.0.1:8080", AdminToken: "admin", WorkerToken: "worker", IntegrationToken: "integration"}, false},
-		{"bad database", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "http://localhost/platform", AdminToken: "admin", WorkerToken: "worker", IntegrationToken: "integration"}, false},
-		{"bad port", ControlPlane{ListenAddr: "127.0.0.1:0", DatabaseURL: "postgresql://localhost/platform", AdminToken: "admin", WorkerToken: "worker", IntegrationToken: "integration"}, false},
-		{"missing port", ControlPlane{ListenAddr: "localhost", DatabaseURL: "postgresql://localhost/platform", AdminToken: "admin", WorkerToken: "worker", IntegrationToken: "integration"}, false},
-		{"duplicate tokens", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", AdminToken: "admin", WorkerToken: "admin", IntegrationToken: "integration"}, false},
-		{"no n8n integration token", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", AdminToken: "admin", WorkerToken: "worker"}, true},
+		{"valid", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", AdminToken: "admin", IntegrationToken: "integration"}, true},
+		{"missing database", ControlPlane{ListenAddr: "127.0.0.1:8080", AdminToken: "admin", IntegrationToken: "integration"}, false},
+		{"bad database", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "http://localhost/platform", AdminToken: "admin", IntegrationToken: "integration"}, false},
+		{"bad port", ControlPlane{ListenAddr: "127.0.0.1:0", DatabaseURL: "postgresql://localhost/platform", AdminToken: "admin", IntegrationToken: "integration"}, false},
+		{"missing port", ControlPlane{ListenAddr: "localhost", DatabaseURL: "postgresql://localhost/platform", AdminToken: "admin", IntegrationToken: "integration"}, false},
+		{"duplicate tokens", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", AdminToken: "admin", IntegrationToken: "admin"}, false},
+		{"no n8n integration token", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", AdminToken: "admin"}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

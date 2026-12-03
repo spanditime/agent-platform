@@ -17,7 +17,7 @@ in {
     };
     environmentFile = lib.mkOption {
       type = lib.types.path;
-      description = "Runtime environment file containing AP_DATABASE_URL, AP_ADMIN_TOKEN and AP_WORKER_TOKEN.";
+      description = "Runtime environment file containing AP_DATABASE_URL and AP_ADMIN_TOKEN. The ChatGPT credential key is configured through the local settings page.";
     };
   };
 
@@ -33,6 +33,7 @@ in {
         EnvironmentFile = cfg.environmentFile;
         DynamicUser = true;
         StateDirectory = "agent-platform-control-plane";
+        StateDirectoryMode = "0700";
         NoNewPrivileges = true;
         ProtectSystem = "strict";
         ProtectHome = true;

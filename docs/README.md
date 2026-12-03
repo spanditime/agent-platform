@@ -7,8 +7,9 @@ The [implementation specification index](../agent-platform-spec.md) links the fu
 - [Architecture and component boundaries](architecture/README.md)
 - [Decisions](decisions/README.md)
 - [Integration research](knowledge/external-integration-research.md)
+- [M1 disposable operator walkthrough](knowledge/m1-operator-walkthrough.md)
 - [Governance policy views](governance/README.md)
-- [Current OpenSpec change](../openspec/changes/bootstrap-control-plane/proposal.md)
+- [Current OpenSpec changes](../openspec/changes/bootstrap-control-plane/proposal.md)
 
 Documentation reflects proposed design until an OpenSpec change has been implemented and archived into `openspec/specs/`.
 

@@ -21,9 +21,9 @@ milestones:
     dependsOn: [M0]
     targetCapabilities: [project-registry, worker-management, integration-gates]
     acceptanceCriteria: [API-only-task-flow, restart-recovery, duplicate-event-safety, unauthorized-merge-rejection]
-    sourceRefs: [docs/product/project-contract.md, docs/architecture/api.md, docs/architecture/execution-and-integration.md]
+    sourceRefs: [docs/product/project-contract.md, docs/architecture/api.md, docs/architecture/execution-and-integration.md, docs/knowledge/m1-operator-walkthrough.md]
     requirementIds: [REQ-PRJ-001, REQ-PRJ-002, REQ-WRK-001, REQ-WRK-002, REQ-INT-001, REQ-INT-002]
-    changeRefs: [openspec/changes/bootstrap-control-plane]
+    changeRefs: [openspec/changes/bootstrap-control-plane, openspec/changes/control-plane-model-catalog, openspec/changes/finish-m1-delivery-flow]
   - id: M2
     goalRefs: [G1, G2]
     status: planned

@@ -25,7 +25,8 @@ func (a *api) forgejo() (*forgejo.Adapter, error) {
 func (a *api) getJob(w http.ResponseWriter, r *http.Request) {
 	var id, task, execution, integration string
 	var revision int64
-	err := a.db.QueryRow(r.Context(), `SELECT id,task_id,task_revision,execution_state,integration_state FROM jobs WHERE id=$1`, r.PathValue("id")).Scan(&id, &task, &revision, &execution, &integration)
+	var pullRequestNumber *int64
+	err := a.db.QueryRow(r.Context(), `SELECT j.id,j.task_id,j.task_revision,j.execution_state,j.integration_state,l.pull_request_number FROM jobs j LEFT JOIN pull_request_links l ON l.job_id=j.id WHERE j.id=$1`, r.PathValue("id")).Scan(&id, &task, &revision, &execution, &integration, &pullRequestNumber)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 404, "job_not_found")
 		return
@@ -34,7 +35,11 @@ func (a *api) getJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": id, "taskId": task, "taskRevision": revision, "executionState": execution, "integrationState": integration})
+	response := map[string]any{"id": id, "taskId": task, "taskRevision": revision, "executionState": execution, "integrationState": integration}
+	if pullRequestNumber != nil {
+		response["pullRequestNumber"] = *pullRequestNumber
+	}
+	writeJSON(w, 200, response)
 }
 func (a *api) publish(w http.ResponseWriter, r *http.Request) {
 	lockConn, err := a.db.Acquire(r.Context())

@@ -36,3 +36,5 @@ speculation:
 ```
 
 Installation registration supplies repository URL and credential reference. Repository policy may tighten but never relax installation security. Treat repository commands as untrusted code; execute only in approved isolation. Validate paths against traversal/symlink escapes. Task records contain ID, revision, project, requirement IDs, scope, acceptance criteria, priority, execution dependencies, integration dependencies, conflict keys, workload kind and required approval references. Initial manual task submission is an explicitly marked bootstrap mode; later Git-approved tasks are authoritative.
+
+For the current bootstrap API, `workloadKind` is required in each task definition and may be `planning`, `development`, or `bugfix`. Model IDs, provider names, endpoints, and credentials are configured by administrators in control-plane settings. A repository task cannot override that mapping. ChatGPT uses browser sign-in; OpenAI-compatible APIs such as DeepSeek use an encrypted control-plane API key.

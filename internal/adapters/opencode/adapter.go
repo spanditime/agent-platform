@@ -3,6 +3,7 @@ package opencode
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -29,6 +30,40 @@ type Result struct {
 	Cancelled         bool     `json:"cancelled"`
 	ChangedFiles      []string `json:"changedFiles"`
 	HeadCommit        string   `json:"headCommit"`
+}
+
+func (a *Adapter) ExecuteClaim(ctx context.Context, baseline, providerID, model, inferenceURL, inferenceToken, prompt string) (Result, error) {
+	if providerID == "" || model == "" || len(inferenceToken) != 64 || !strings.HasPrefix(inferenceURL, "http://127.0.0.1:") {
+		return Result{}, errors.New("incomplete or non-loopback inference claim")
+	}
+	provider := "ap-" + strings.ToLower(strings.ReplaceAll(inferenceToken[:12], "_", "-"))
+	packageName := "@opencode/ai/providers/openai-compatible"
+	if providerID == "chatgpt" {
+		packageName = "@opencode/ai/providers/openai/responses"
+	}
+	config := map[string]any{"$schema": "https://opencode.ai/config.json", "providers": map[string]any{provider: map[string]any{"name": "Agent Platform claim", "env": []string{"AP_INFERENCE_TOKEN"}, "package": packageName, "settings": map[string]string{"baseURL": inferenceURL}, "models": map[string]any{model: map[string]any{"modelID": model, "name": model, "limit": map[string]int{"context": 32768, "output": 8192}}}}}}
+	configData, err := json.Marshal(config)
+	if err != nil {
+		return Result{}, err
+	}
+	configDir := filepath.Join(a.Home, "config", "opencode")
+	if err = os.MkdirAll(configDir, 0700); err != nil {
+		return Result{}, err
+	}
+	configPath := filepath.Join(configDir, "opencode.json")
+	if err = os.WriteFile(configPath, configData, 0600); err != nil {
+		return Result{}, err
+	}
+	defer os.Remove(configPath)
+	if a.AuthEnv == nil {
+		a.AuthEnv = map[string]string{}
+	}
+	a.AuthEnv["AP_INFERENCE_TOKEN"] = inferenceToken
+	result, runErr := a.Execute(ctx, baseline, provider+"/"+model, prompt)
+	result.Output = strings.ReplaceAll(result.Output, inferenceToken, "[REDACTED]")
+	result.ErrorOutput = strings.ReplaceAll(result.ErrorOutput, inferenceToken, "[REDACTED]")
+	if runErr != nil { runErr = errors.New(strings.ReplaceAll(runErr.Error(), inferenceToken, "[REDACTED]")) }
+	return result, runErr
 }
 
 func New(workspace, home string, authEnv map[string]string) (*Adapter, error) {

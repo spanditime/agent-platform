@@ -114,6 +114,10 @@ func (a *api) createTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "definition_mismatch")
 		return
 	}
+	if _, ok := taskWorkload(in.Definition); !ok {
+		writeError(w, 400, "invalid_workload_kind")
+		return
+	}
 	jobID, err := randomID()
 	if err != nil {
 		writeError(w, 500, "id_error")

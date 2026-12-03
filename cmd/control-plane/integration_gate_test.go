@@ -34,7 +34,10 @@ func TestPostgresObservedIntegrationGate(t *testing.T) {
 	merged := false
 	ciActor := "worker"
 	ciSuccess := false
+	ciFailure := false
 	review := false
+	protectionEnabled := true
+	tokenRejected := false
 	prCreated := 0
 	forgejo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -42,6 +45,14 @@ func TestPostgresObservedIntegrationGate(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/branch_protections/main"):
+			if tokenRejected {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if !protectionEnabled {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 			_, _ = w.Write([]byte(`{"apply_to_admins":true,"required_approvals":1,"enable_status_check":true,"status_check_contexts":["ci/test"]}`))
 		case strings.HasSuffix(r.URL.Path, "/pulls") && r.Method == "GET":
 			_, _ = w.Write([]byte(`[]`))
@@ -61,9 +72,12 @@ func TestPostgresObservedIntegrationGate(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/pulls/2/reviews"):
 			_, _ = w.Write([]byte(`[]`))
 		case strings.HasSuffix(r.URL.Path, "/statuses/"+head):
-			if ciSuccess {
+			switch {
+			case ciFailure:
+				_, _ = w.Write([]byte(`[{"id":2,"status":"failure","context":"ci/test","creator":{"login":"` + ciActor + `"}}]`))
+			case ciSuccess:
 				_, _ = w.Write([]byte(`[{"id":1,"status":"success","context":"ci/test","creator":{"login":"` + ciActor + `"}}]`))
-			} else {
+			default:
 				_, _ = w.Write([]byte(`[]`))
 			}
 		default:
@@ -71,7 +85,7 @@ func TestPostgresObservedIntegrationGate(t *testing.T) {
 		}
 	}))
 	defer forgejo.Close()
-	app := newAPI(db, config.ControlPlane{AdminToken: "admin", WorkerToken: "worker", IntegrationToken: "integration", ForgejoURL: forgejo.URL, ForgejoAuthorization: "Basic fixture", ForgejoCIActor: "runner", ForgejoCIContext: "ci/test"})
+	app := newAPI(db, config.ControlPlane{AdminToken: "admin", IntegrationToken: "integration", ForgejoURL: forgejo.URL, ForgejoAuthorization: "Basic fixture", ForgejoCIActor: "runner", ForgejoCIContext: "ci/test"})
 	call := func(path string, body any) *httptest.ResponseRecorder {
 		t.Helper()
 		data, _ := json.Marshal(body)
@@ -114,6 +128,22 @@ func TestPostgresObservedIntegrationGate(t *testing.T) {
 	if prCreated != 1 {
 		t.Fatalf("duplicate PR created")
 	}
+	mu.Lock()
+	protectionEnabled = false
+	mu.Unlock()
+	if got := call("/v1/jobs/gate-job/publish", publicationInput{Branch: "feature", HeadCommit: head, Title: "Fixture"}); got.Code != 409 || !strings.Contains(got.Body.String(), "forgejo_protection_unverified") {
+		t.Fatalf("missing branch protection was not rejected: %d %s", got.Code, got.Body.String())
+	}
+	mu.Lock()
+	protectionEnabled = true
+	tokenRejected = true
+	mu.Unlock()
+	if got := call("/v1/jobs/gate-job/publish", publicationInput{Branch: "feature", HeadCommit: head, Title: "Fixture"}); got.Code != 409 || !strings.Contains(got.Body.String(), "forgejo_protection_unverified") {
+		t.Fatalf("rotated or unavailable service token was not rejected: %d %s", got.Code, got.Body.String())
+	}
+	mu.Lock()
+	tokenRejected = false
+	mu.Unlock()
 	check := func(want string) {
 		t.Helper()
 		got := call("/v1/jobs/gate-job/reconcile", map[string]any{})
@@ -126,13 +156,25 @@ func TestPostgresObservedIntegrationGate(t *testing.T) {
 	review = true
 	ciSuccess = true
 	mu.Unlock()
+	_, err = db.Exec(context.Background(), `INSERT INTO approvals(id,job_id,reviewed_commit,actor_ref,source,observed_at,evidence) VALUES('gate-stale-approval','gate-job',$1,'reviewer','api-human',now(),'{}')`, strings.Repeat("d", 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("awaiting_approval")
 	_, err = db.Exec(context.Background(), `INSERT INTO approvals(id,job_id,reviewed_commit,actor_ref,source,observed_at,evidence) VALUES('gate-approval','gate-job',$1,'reviewer','api-human',now(),'{}')`, head)
 	if err != nil {
 		t.Fatal(err)
 	}
 	check("awaiting_approval")
 	mu.Lock()
+	ciSuccess = false
+	ciFailure = true
 	ciActor = "runner"
+	mu.Unlock()
+	check("awaiting_approval")
+	mu.Lock()
+	ciFailure = false
+	ciSuccess = true
 	mu.Unlock()
 	check("approved")
 	mu.Lock()

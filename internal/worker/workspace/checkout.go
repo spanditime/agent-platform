@@ -14,7 +14,7 @@ var shaPattern = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 
 // Checkout prepares a disposable workspace at exactly the authorized commit.
 // The caller owns root and must remove it after the attempt.
-func Checkout(ctx context.Context, repositoryURL, commit, root string) (string, error) {
+func Checkout(ctx context.Context, repositoryURL, commit, root, gitGrant, workerToken string) (string, error) {
 	if !shaPattern.MatchString(commit) {
 		return "", fmt.Errorf("invalid baseline commit")
 	}
@@ -26,6 +26,9 @@ func Checkout(ctx context.Context, repositoryURL, commit, root string) (string, 
 	}
 	dir := filepath.Join(root, "source")
 	cmd := exec.CommandContext(ctx, "git", "clone", "--no-checkout", "--", repositoryURL, dir)
+	if gitGrant != "" {
+		cmd.Env = GitGrantEnv(gitGrant, workerToken)
+	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("clone: %w: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -45,4 +48,21 @@ func Checkout(ctx context.Context, repositoryURL, commit, root string) (string, 
 		return "", fmt.Errorf("pinned project flake required: %w", err)
 	}
 	return dir, nil
+}
+
+func GitGrantEnv(gitGrant, workerToken string) []string {
+	env := make([]string, 0, len(os.Environ())+5)
+	for _, entry := range os.Environ() {
+		if strings.HasPrefix(entry, "GIT_CONFIG_") || strings.HasPrefix(entry, "GIT_ASKPASS=") || strings.HasPrefix(entry, "GIT_TERMINAL_PROMPT=") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	return append(env,
+		"GIT_CONFIG_COUNT=2",
+		"GIT_CONFIG_KEY_0=http.extraHeader",
+		"GIT_CONFIG_VALUE_0=Authorization: Bearer "+gitGrant,
+		"GIT_CONFIG_KEY_1=http.extraHeader",
+		"GIT_CONFIG_VALUE_1=X-Agent-Worker: "+workerToken,
+		"GIT_TERMINAL_PROMPT=0")
 }
