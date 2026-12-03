@@ -11,6 +11,8 @@ Status: unresolved. Each decision needs evidence and an ADR before implementatio
 - Confined execution backend and policy: bubblewrap versus systemd sandboxing, writable-path allowlist, read-only Nix store and allowed network destinations.
 - Comment trigger grammar and authorization: which actors may run `/explain` and `/review`, how commands are deduplicated, and loop-prevention rules.
 - Planning/review output: findings schema, context budgets and how proposed requirement changes become separate reviewed changes.
+- Change-delivery readiness: how a project marks an OpenSpec plan as approved, how task dependencies and conflict keys are parsed reliably, and whether one or several independent changes may run per project.
+- Merge continuation: whether the platform merges through an authorized bot identity after human approval or only observes a human merge, and how a crash between merge and record is reconciled.
 - Dogfooding scope: which real change in this repository is the first platform-delivered change, and which review steps remain manual.
 
 Source: [numbered M2–M4 proposals](../../openspec/changes/) and [repository decisions index](README.md). Resolved M0/M1 decisions are retained in [`openspec/changes/archive/`](../../openspec/changes/archive/).

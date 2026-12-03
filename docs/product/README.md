@@ -14,8 +14,8 @@ The platform orchestrates existing Forgejo, Actions Runner, OpenCode, model prov
 | --- | --- |
 | M0 | Define worker runtime capability and project flake contract, verify interfaces, scaffold Go, migrations, schemas, Nix and Taskfile |
 | M1 | One authorized bootstrap task through worker, runtime, PR, independent CI and human merge |
-| M2 | First-boot admin and console, worker UUID/token, confined execution, project agent policy, bot API keys, secret broker, first real dogfooded change, then continuous DAG scheduling, leases, cancellation, retry and n8n feedback |
-| M3 | Git-backed project contract, OpenSpec proposals, traceability, read-only planning agents, code review and spec review |
+| M2 | First-boot admin and console, worker UUID/token, confined execution, project agent policy, bot API keys, secret broker, active-change/task/blocker index, automatic change delivery queue, first real dogfooded change, then continuous DAG scheduling, leases, cancellation, retry and n8n feedback |
+| M3 | Git-backed project contract, traceability, read-only planning agents, code review and spec review |
 | M4 | Speculative draft work, reconciliation, approval invalidation, `/explain` and `/review` comment triggers, Request Changes correction and rebase |
 | M5 | Restricted application environments and cleanup |
 | M6 | Lessons and retrospective improvement |

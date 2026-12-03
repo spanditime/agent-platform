@@ -73,9 +73,9 @@ collectRequirementIds('openspec/specs');
 const changeNumbers = new Set();
 for (const entry of fs.readdirSync('openspec/changes', { withFileTypes: true })) {
   if (!entry.isDirectory() || entry.name === 'archive') continue;
-  const match = entry.name.match(/^(\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  const match = entry.name.match(/^(\d{2}[a-z]?)-[a-z0-9]+(?:-[a-z0-9]+)*$/);
   if (!match) {
-    fail(`OpenSpec change ${entry.name}: active iterations must be numbered NN-kebab-case`);
+    fail(`OpenSpec change ${entry.name}: active iterations must be numbered NN-kebab-case or NNa-kebab-case`);
   } else if (changeNumbers.has(match[1])) {
     fail(`OpenSpec change ${entry.name}: duplicate iteration number ${match[1]}`);
   } else {
