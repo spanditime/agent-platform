@@ -1,0 +1,25 @@
+# Proposed project agent policy for Agent Platform.
+# Status: planned in openspec/changes/04-project-agent-policy; not yet consumed or enforced.
+version: 1
+runtime:
+  kind: opencode
+  version: 2.4.1
+  isolationProfile: native-confined
+agents:
+  developer:
+    requiredModel: [coding, tool-use, structured-output]
+    allowedPaths:
+      - "cmd/**"
+      - "internal/**"
+      - "tests/**"
+      - "openspec/changes/<approved-change>/**"
+    protectedPaths:
+      - "openspec/specs/**"
+      - "docs/product/roadmap.yaml"
+      - "docs/governance/policy.yaml"
+      - ".agents/roles/**"
+      - ".agent-platform/agents.yml"
+      - "project.yaml"
+  reviewer:
+    requiredModel: [review, long-context, structured-output]
+    readOnly: true

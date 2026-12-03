@@ -6,8 +6,8 @@ Self-hosted Go platform for scheduling software development and governance work.
 
 | Path | Purpose |
 | --- | --- |
-| `openspec/specs/` | Accepted, implemented behavior (empty until the first change is delivered) |
-| `openspec/changes/` | Proposed changes, including the [M0/M1 change](openspec/changes/bootstrap-control-plane/proposal.md) |
+| `openspec/specs/` | Accepted, implemented behavior from reviewed and archived changes |
+| `openspec/changes/` | Numbered proposed iterations (`NN-kebab-case`); completed changes and their changelogs are under [`archive/`](openspec/changes/archive/) |
 | `project.yaml`, `flake.nix`, `Taskfile.yml` | Provisional managed-project contract and reproducible development/validation entry points |
 | `.agents/` | Generated OpenSpec skills and project role guidance |
 | `docs/product/` | Scope, roadmap, and project contract |
@@ -18,4 +18,4 @@ Self-hosted Go platform for scheduling software development and governance work.
 | `integrations/n8n/` | Optional deployment workflows and configuration schema |
 | `migrations/`, `templates/`, `tests/` | Database, managed-project, and integration assets |
 
-M0 established the [Go and schema foundation](docs/knowledge/m0-scaffold.md). The M1 disposable fixture now carries an API-submitted task through project-flake OpenCode execution, PR publication, independent Forgejo Actions, review and observed merge. The fixture runs without n8n; the [operator walkthrough](docs/knowledge/m1-operator-walkthrough.md) lists the verified local commands and limits. The [documentation index](docs/README.md) maps the design. Run `nix develop` for pinned tools, then `task validate:fast` or `task validate:full` for the available checks. Production worker isolation and external model credentials are outside the verified fixture profile.
+M0 established the [Go and schema foundation](docs/knowledge/m0-scaffold.md). M1 carried an API-submitted task through project-flake OpenCode execution, PR publication, independent Forgejo Actions, review and observed merge; its accepted behavior is now in [`openspec/specs/`](openspec/specs/). The [operator walkthrough](docs/knowledge/m1-operator-walkthrough.md) lists the verified local commands and limits. The [documentation index](docs/README.md) maps the design. Run `nix develop` for pinned tools, then `task validate:fast` or `task validate:full` for the available checks. Production worker isolation, a setup UI, and external model credentials remain outside the verified fixture profile.

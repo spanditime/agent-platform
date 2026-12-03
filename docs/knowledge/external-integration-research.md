@@ -2,7 +2,7 @@
 
 Status: M0/M1 disposable interfaces verified for the fixture profile. Production runner isolation, external model credentials and deployed n8n workflows remain unverified.
 
-Research targets: Forgejo draft PRs, reviews, checks and protection; Actions Runner isolation; project-supplied OpenCode CLI/events/cancellation/auth; OpenSpec layout and CLI; optional n8n webhook/auth contracts. Record tested versions, date, reproducible commands or fixtures, observed responses and uncertainty before writing an adapter. See [M0 tasks](../../openspec/changes/bootstrap-control-plane/tasks.md).
+Research targets: Forgejo draft PRs, reviews, checks and protection; Actions Runner isolation; project-supplied OpenCode CLI/events/cancellation/auth; OpenSpec layout and CLI; optional n8n webhook/auth contracts. Record tested versions, date, reproducible commands or fixtures, observed responses and uncertainty before writing an adapter. See the [archived M0 tasks](../../openspec/changes/archive/2026-12-03-bootstrap-control-plane/tasks.md).
 
 ## Verified: OpenSpec initialization
 

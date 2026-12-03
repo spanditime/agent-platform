@@ -7,12 +7,16 @@ Git on the stable branch is the authoritative store for approved project knowled
 | Goal | `G1`, `G2`, … | Defined in `goals.yaml`; milestones cite relevant goals |
 | Milestone | `M0` … `M8` | Defined in `roadmap.yaml`; depends on other milestone IDs |
 | Requirement | `REQ-<CAP>-NNN` | OpenSpec capability requirement; source documentation and change proposal retain provenance |
-| OpenSpec change | Stable kebab-case directory name | Proposal cites source requirements and milestones |
-| Change implementation log | `openspec/changes/<change>/changelog.md` | Records completed work and verification for that change; retained on archive |
+| OpenSpec change | `NN-kebab-case` | Numbered iteration in planned execution order; the number is stable and never reused |
+| Change implementation log | `openspec/changes/<NN-kebab-case>/changelog.md` | Records completed work and verification for that change; retained on archive |
 | Implementation task | `TASK-MN-NN` initially | Task in change `tasks.md`, tied to milestone and acceptance criteria |
 | Architectural decision | `ADR NNNN` | Decision file cites context and affected change |
 | Lesson | `LES-NNN` | Approved lesson cites retrospective and corrective task |
 | Audit finding | `FIND-NNN` | Finding cites revision, evidence, scope and resolution criteria |
 | Verification evidence | `EVD-<change>-NNN` | Report cites exact revision, command, environment and result |
 
-`REQ-PRJ-*`, `REQ-WRK-*` and `REQ-INT-*` currently exist only in the [proposed M0/M1 change](../../openspec/changes/bootstrap-control-plane/proposal.md). Future changes allocate new IDs without renumbering earlier ones. `docs/product/roadmap.yaml` may cite source documents when a future requirement ID has not yet been proposed.
+Accepted requirement IDs live in [`openspec/specs/`](../../openspec/specs/), grouped by capability. M0/M1 allocated `REQ-PRJ-*`, `REQ-WRK-*`, `REQ-INT-*`, `REQ-GOV-001`, plus the model-catalog, worker-registration and application-packaging requirements. Future changes allocate new IDs without renumbering earlier ones. `docs/product/roadmap.yaml` may cite source documents when a future requirement ID has not yet been proposed. Archived changes retain their changelog and spec deltas under `openspec/changes/archive/`.
+
+## Numbered iterations
+
+An active OpenSpec change is an iteration and uses the directory `openspec/changes/NN-kebab-case/`. `NN` is allocated in planned execution order, starting at `01`, and the full name is used in OpenSpec commands, roadmap `changeRefs`, documentation links and branch names. Numbers are stable and never reused; do not renumber other changes when one is archived or abandoned. A dropped iteration keeps its number and records its outcome. Archive as `openspec/changes/archive/YYYY-MM-DD-NN-kebab-case/`; archives created before this convention keep their existing names. The repository validator rejects unnumbered active changes and duplicate numbers.

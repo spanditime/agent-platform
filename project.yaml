@@ -34,6 +34,7 @@ applicationEnvironment:
   provider: none
 agents:
   roles: .agents/roles
+  config: .agent-platform/agents.yml
   skills: [.agents/skills, agents/skills]
 governance:
   policy: docs/governance/policy.yaml

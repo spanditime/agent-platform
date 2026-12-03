@@ -2,8 +2,9 @@
 
 | Component | Responsibility |
 |---|---|
-| Control plane | Project registry, task graph, scheduling, leases, approval gates, reconciliation, operational API, governance and projections |
-| Agent worker | Claim authorized jobs, prepare workspace, launch runtime, collect results, enforce cancellation and cleanup |
+| Control plane | Project registry, task graph, scheduling, leases, approval gates, reconciliation, operational API, admin console, bot identities, secret broker, governance and projections |
+| Agent worker | Claim authorized jobs, prepare confined workspace, launch runtime, collect results, enforce cancellation and cleanup |
+| Planning/review agents | Read-only exploration, code review and spec review; produce findings, never approve or rewrite accepted requirements |
 | Environment worker | Provision and destroy approved application environments independently of agent runtime |
 | Forgejo adapter | Read repository and PR state, publish branches/PRs, observe reviews/checks; no policy decisions |
 | OpenCode adapter | Headless agent invocation, structured events, cancellation, model/role configuration |

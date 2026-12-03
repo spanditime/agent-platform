@@ -25,6 +25,7 @@ for (const [key, value] of Object.entries(manifest.knowledge ?? {})) {
 }
 exists(manifest.developmentEnvironment?.flake, 'project.yaml developmentEnvironment.flake');
 exists(manifest.agents?.roles, 'project.yaml agents.roles');
+if (manifest.agents?.config) exists(manifest.agents.config, 'project.yaml agents.config');
 for (const skillPath of manifest.agents?.skills ?? []) exists(skillPath, 'project.yaml agents.skills');
 for (const [key, value] of Object.entries(manifest.governance ?? {})) exists(value, `project.yaml governance.${key}`);
 if (manifest.knowledge?.specificationProvider !== 'openspec') fail('project.yaml: OpenSpec provider required');
@@ -51,17 +52,39 @@ for (const [index, m] of milestones.entries()) {
   for (const ref of m.sourceRefs ?? []) exists(ref, `roadmap ${m.id} sourceRef`);
   for (const ref of m.changeRefs ?? []) exists(ref, `roadmap ${m.id} changeRef`);
 }
-const proposedRequirementIds = new Set();
-for (const capability of fs.readdirSync('openspec/changes/bootstrap-control-plane/specs')) {
-  const spec = `openspec/changes/bootstrap-control-plane/specs/${capability}/spec.md`;
-  if (!fs.existsSync(spec)) continue;
-  for (const match of fs.readFileSync(spec, 'utf8').matchAll(/^### Requirement: (REQ-[A-Z]+-\d{3})\b/gm)) {
-    if (proposedRequirementIds.has(match[1])) fail(`OpenSpec: duplicate requirement ${match[1]}`);
-    proposedRequirementIds.add(match[1]);
+const requirementIds = new Set();
+function collectRequirementIds(dir) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const child = path.join(dir, entry.name);
+    const spec = path.join(child, 'spec.md');
+    if (fs.existsSync(spec)) {
+      for (const match of fs.readFileSync(spec, 'utf8').matchAll(/^### Requirement: (REQ-[A-Z]+-\d{3})\b/gm)) {
+        if (requirementIds.has(match[1])) fail(`OpenSpec: duplicate requirement ${match[1]}`);
+        requirementIds.add(match[1]);
+      }
+    } else {
+      collectRequirementIds(child);
+    }
   }
 }
+collectRequirementIds('openspec/specs');
+const changeNumbers = new Set();
+for (const entry of fs.readdirSync('openspec/changes', { withFileTypes: true })) {
+  if (!entry.isDirectory() || entry.name === 'archive') continue;
+  const match = entry.name.match(/^(\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  if (!match) {
+    fail(`OpenSpec change ${entry.name}: active iterations must be numbered NN-kebab-case`);
+  } else if (changeNumbers.has(match[1])) {
+    fail(`OpenSpec change ${entry.name}: duplicate iteration number ${match[1]}`);
+  } else {
+    changeNumbers.add(match[1]);
+  }
+  collectRequirementIds(path.join('openspec/changes', entry.name, 'specs'));
+}
 for (const milestone of milestones) for (const id of milestone.requirementIds ?? []) {
-  if (!proposedRequirementIds.has(id)) fail(`roadmap ${milestone.id}: unknown proposed requirement ${id}`);
+  if (!requirementIds.has(id)) fail(`roadmap ${milestone.id}: unknown requirement ${id}`);
 }
 const backlog = yaml('docs/knowledge/skill-backlog.yaml');
 const skillIds = (backlog.skills ?? []).map(s => s.id);
