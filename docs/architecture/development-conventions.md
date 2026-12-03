@@ -5,7 +5,7 @@ Status: approved target, with implementation details to be fixed in reviewed cha
 - Keep domain logic independent of HTTP, SQL and provider SDKs; put interfaces at external boundaries.
 - Use Go standard-library HTTP and a PostgreSQL driver such as pgx; pin compatible versions during bootstrap.
 - Validate configuration and paths; do not commit credentials or log API secrets.
-- Implement one independently reviewable vertical slice at a time with affected specs, tests and decisions.
+- Implement one independently reviewable vertical slice at a time with affected specs, tests and decisions. Active OpenSpec changes are numbered iterations (`NN-kebab-case`) in planned execution order; numbers are stable and never reused. See [AGENTS.md](../../AGENTS.md#numbered-iterations).
 - Use disposable services to verify external adapters; fake adapters support deterministic tests.
 - Run the relevant [Taskfile](../../Taskfile.yml) validation target and report skipped tests explicitly.
 

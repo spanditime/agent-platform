@@ -2,13 +2,16 @@
 
 The baseline selects a modular Go application, PostgreSQL, Forgejo, OpenCode, n8n, OpenSpec, Git, Nix and Taskfile. Version-specific interfaces are unverified. Record each verified external capability with version, evidence, fixture or command, and date before implementation relies on it.
 
-## Open decisions for M0
+## Open decisions for M2–M4
 
-1. Worker runtime capability and managed-project flake contract supplying a pinned OpenCode executable; headless command, event format, cancellation and authentication verified inside that devShell.
-2. Forgejo draft PR, review, checks, branch protection and merge-gate guarantees.
-3. Actions Runner isolation and trusted validation configuration.
-4. OpenSpec CLI was initialized at version 2.3.0; see [research evidence](../knowledge/external-integration-research.md). Future version changes still need review.
-5. n8n webhook event authentication and normalized payload contract.
-6. Native isolation requirements and fallback when boundaries are insufficient.
+1. First-boot administrator trust and session model: loopback setup versus a one-time bootstrap secret, cookie/CSRF/TLS details, password policy and recovery.
+2. Project agent policy schema: `.agent-platform/agents.yml` fields, relation to `.agents/roles`, and how repository hooks are trusted.
+3. Model capability vocabulary and protected-path enforcement: fixed names, allowed write scopes and where the control plane rejects a mismatched claim.
+4. Bot credential boundary: one bot per project, Forgejo scopes, grant TTLs and human-comment distinction.
+5. Secret broker backend and grant format: local encrypted storage versus SOPS/Vault, agent isolation and redaction.
+6. Confined execution backend: bubblewrap versus systemd sandboxing, writable paths and network egress.
+7. Comment trigger grammar: authorized actors, deduplication, `/explain`/`/review` behavior and loop prevention.
+8. Planning/review output and context budgets, and how proposed requirement changes become separate reviewed changes.
+9. Dogfooding scope: the first real platform-delivered change and the human review boundary.
 
-Record an ADR for a consequential choice, with context, decision, consequences and evidence. [ADR 0001](0001-project-supplied-agent-runtime.md) records runtime ownership. Other proposed choices are in the [M0/M1 design](../../openspec/changes/bootstrap-control-plane/design.md).
+Resolved M0/M1 decisions remain in the archived change records. Record an ADR for each consequential choice, with context, decision, consequences and evidence. [ADR 0001](0001-project-supplied-agent-runtime.md) records runtime ownership; the [archived M0/M1 design](../../openspec/changes/archive/2026-12-03-bootstrap-control-plane/design.md) records the earlier proposal.

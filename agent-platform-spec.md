@@ -18,4 +18,4 @@ This specification is organized into the product, architecture and decision docu
 - [Testing and definition of done](docs/architecture/validation.md)
 - [Instructions for Codex](docs/decisions/working-agreement.md)
 
-The [M0/M1 OpenSpec change](openspec/changes/bootstrap-control-plane/proposal.md) is the current implementation proposal.
+M0 and M1 are implemented and archived. Accepted behavior is in [`openspec/specs/`](openspec/specs/), and the implementation record is retained under [`openspec/changes/archive/`](openspec/changes/archive/). The next milestone is M2: make the platform operable and safe enough to dogfood a real change in this repository, then add continuous scheduling.

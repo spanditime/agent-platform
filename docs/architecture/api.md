@@ -28,6 +28,13 @@ The worker supports the explicitly selected disposable fixture profile only. The
 
 Later proposed routes:
 
+- First-boot administrator creation, administrator sessions and the setup/project/model console; see `openspec/changes/01-admin-console`.
+- Worker UUID/token registration, activation and wait-for-active behavior; see `openspec/changes/02-worker-token-registration`.
+- Task/spec issues for capability mismatches and protected-path stops; see `openspec/changes/04-project-agent-policy`.
+- Project bot API keys and scoped request/push/comment grants; see `openspec/changes/05-project-bot-credentials`.
+- Project/environment secret definitions and short-lived test grants; see `openspec/changes/06-secret-broker`.
+- Planning, code-review and spec-review tasks; see `openspec/changes/08-planning-review-agents`.
+- Authenticated `/explain` and `/review` comment triggers and Request Changes corrections; see `openspec/changes/09-review-comment-triggers`.
 - POST /tasks/{id}/cancel; POST /tasks/{id}/retry
 - POST /attempts/{id}/events; POST /projects/{id}/pause; POST /projects/{id}/resume
 - GET /projects/{id}/status; GET /attempts/{id}

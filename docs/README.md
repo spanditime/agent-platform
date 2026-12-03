@@ -9,17 +9,20 @@ The [implementation specification index](../agent-platform-spec.md) links the fu
 - [Integration research](knowledge/external-integration-research.md)
 - [M1 disposable operator walkthrough](knowledge/m1-operator-walkthrough.md)
 - [Governance policy views](governance/README.md)
-- [Current OpenSpec changes](../openspec/changes/bootstrap-control-plane/proposal.md)
+- [Active numbered OpenSpec iterations](../openspec/changes/)
+- [Archived changes and implementation logs](../openspec/changes/archive/)
+- [Accepted capability specs](../openspec/specs/)
+- [Numbered iteration convention](product/traceability.md#numbered-iterations)
 
-Documentation reflects proposed design until an OpenSpec change has been implemented and archived into `openspec/specs/`.
+Documentation reflects proposed design until an OpenSpec change has been implemented and archived into `openspec/specs/`. M0 and M1 are archived; M2 planning covers the operator setup console, worker self-registration, confined execution, role/model enforcement and the first dogfooded change.
 
 ## Record status and authority
 
 | Record | Meaning |
 | --- | --- |
 | Product and architecture source pages linked from `agent-platform-spec.md` | Approved target direction; not a claim of implementation |
-| `openspec/specs/` | Implemented, reviewed behavioral requirements; currently empty |
-| `openspec/changes/` | Proposed behavioral changes and implementation plans |
+| `openspec/specs/` | Implemented, reviewed behavioral requirements accepted from archived changes |
+| `openspec/changes/` | Proposed behavioral changes and implementation plans; completed changes move to `archive/` with their changelogs |
 | `docs/product/roadmap.yaml` | Planned sequence and current milestone; `planned` is not delivered |
 | `docs/knowledge/` | Verified technical observations with versions and reproducible evidence |
 | `docs/decisions/open-decisions.md` | Assumptions and unresolved choices |

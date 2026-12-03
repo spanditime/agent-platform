@@ -9,3 +9,13 @@ Select a declarative role from `.agents/roles/`; its listed available skills are
 Keep domain logic independent of transports, storage, and provider SDKs. The Go control plane owns scheduling, leases, approvals, and integration decisions; worker agents and n8n do not. Managed repositories supply their agent executable through a pinned flake; this platform flake supplies development tools only.
 
 Run the relevant available target from [Taskfile.yml](Taskfile.yml); planned commands are documented there and must not be reported as operational. For each OpenSpec change, keep a concise `changelog.md` in its change directory. Update it as tasks complete with work actually done, validation actually run and material limitations; keep future work in `tasks.md`, and retain the log when archiving. Report tests actually run, skipped checks, blockers, assumptions, and the next eligible task. Do not treat unverified interfaces as facts; record evidence in `docs/knowledge/` and decisions in `docs/decisions/`.
+
+## Numbered iterations
+
+Every active OpenSpec change is a numbered iteration. Create it as `openspec/changes/NN-kebab-case/`, where `NN` is a zero-padded two-digit sequence number allocated in planned implementation order. Use the full directory name, including the prefix, in OpenSpec commands, roadmap `changeRefs`, documentation links and branch names.
+
+- Allocate the next number after the highest currently allocated number. Do not renumber existing changes when an earlier change is archived or abandoned.
+- Numbers are stable and never reused. If an iteration is dropped, record that outcome in its changelog or archive it rather than giving its number to another change.
+- Keep numbers contiguous for planned work while the plan is active; gaps are acceptable only when a reserved iteration is documented in the roadmap.
+- Archive a numbered change as `openspec/changes/archive/YYYY-MM-DD-NN-kebab-case/`. The original number remains in the archived name; existing archives created before this convention keep their current names.
+- `scripts/validate-project.mjs` rejects an active change directory that is not numbered and rejects duplicate sequence numbers. Fix the directory name and all references instead of bypassing the check.
