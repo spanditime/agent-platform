@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/spanditime/agent-platform/internal/config"
+	"github.com/spanditime/agent-platform/internal/domain/projectbot"
 )
 
 type api struct {
@@ -80,6 +81,17 @@ func newAPI(db *pgxpool.Pool, cfg config.ControlPlane) http.Handler {
 	m.HandleFunc("POST /v1/workers/{id}/claim", a.authenticatedWorker(a.claim))
 	m.HandleFunc("POST /v1/attempts/{id}/heartbeat", a.authenticatedWorker(a.heartbeat))
 	m.HandleFunc("POST /v1/attempts/{id}/complete", a.authenticatedWorker(a.complete))
+	m.HandleFunc("POST /v1/bots", a.adminSensitive(a.createBot))
+	m.HandleFunc("GET /v1/bots", a.admin(a.listBots))
+	m.HandleFunc("GET /v1/bots/{id}", a.admin(a.getBot))
+	m.HandleFunc("GET /v1/bots/{id}/audit", a.admin(a.listBotAudit))
+	m.HandleFunc("POST /v1/bots/{id}/rotate", a.adminSensitive(a.rotateBot))
+	m.HandleFunc("POST /v1/bots/{id}/revoke", a.adminSensitive(a.revokeBot))
+	m.HandleFunc("POST /v1/projects/{id}/bot/requests", a.botAuth(projectbot.ScopeRequestCreate, a.botCreateRequest))
+	m.HandleFunc("POST /v1/projects/{id}/bot/push-grants", a.botAuth(projectbot.ScopeBranchPush, a.botCreatePushGrant))
+	m.HandleFunc("POST /v1/projects/{id}/bot/comments", a.botAuth(projectbot.ScopeCommentWrite, a.botCreateComment))
+	m.HandleFunc("GET /v1/projects/{id}/bot/pulls/{number}", a.botAuth(projectbot.ScopeReviewRead, a.botReadPull))
+	m.HandleFunc("/v1/bot-git/{grant}/{path...}", a.botGitProxy)
 	m.HandleFunc("/v1/", func(w http.ResponseWriter, _ *http.Request) { writeError(w, 501, "not_implemented") })
 	return m
 }

@@ -16,7 +16,7 @@ function setMessage(text) {
 }
 
 function clearSecretInputs() {
-  for (const id of ['setup-password', 'setup-secret', 'signin-password', 'current-password', 'new-password', 'reauth-password', 'import-key', 'provider-key']) {
+  for (const id of ['setup-password', 'setup-secret', 'signin-password', 'current-password', 'new-password', 'reauth-password', 'import-key', 'provider-key', 'bot-forgejo-token']) {
     const field = $(id);
     if (field) field.value = '';
   }
@@ -149,6 +149,11 @@ async function refresh(clearMessage = true) {
   } catch (error) { $('project-list').textContent = error.message; }
 
   try {
+    const bots = await api('/v1/bots');
+    textList($('bot-list'), bots, b => `${b.id}: project ${b.projectId}, Forgejo user ${b.forgejoUser}, ${b.state}, scopes [${(b.scopes || []).join(', ')}], branches ${b.branchPattern}${b.lastUsedAt ? ', last used ' + b.lastUsedAt : ''}`);
+  } catch (error) { $('bot-list').textContent = error.message; }
+
+  try {
     const workers = await api('/v1/workers');
     textList($('worker-list'), workers, w => `${w.id}: ${w.state} (${w.capabilities ? JSON.stringify(w.capabilities) : 'no capabilities'}${w.lastSeenAt ? ', last seen ' + w.lastSeenAt : ''})`);
   } catch (error) { $('worker-list').textContent = error.message; }
@@ -278,5 +283,40 @@ $('worker-rotate').addEventListener('click', () => action(async () => {
   show('worker-once', true);
 }, 'Worker token rotated.'));
 $('worker-revoke').addEventListener('click', () => action(() => api(`/v1/workers/${encodeURIComponent($('worker-id').value.trim())}/revoked`, 'POST', {}), 'Worker revoked.'));
+$('create-bot').addEventListener('click', () => action(async () => {
+  const scopes = $('bot-scopes').value.split(',').map(value => value.trim()).filter(Boolean);
+  const payload = {
+    projectId: $('bot-project').value.trim(),
+    forgejoUser: $('bot-forgejo-user').value.trim(),
+    forgejoToken: $('bot-forgejo-token').value,
+    scopes,
+  };
+  if ($('bot-id').value.trim()) payload.id = $('bot-id').value.trim();
+  if ($('bot-branch-pattern').value.trim()) payload.branchPattern = $('bot-branch-pattern').value.trim();
+  const data = await api('/v1/bots', 'POST', payload);
+  $('bot-id').value = data.id;
+  $('bot-once').textContent = JSON.stringify({ id: data.id, apiKey: data.apiKey, scopes: data.scopes, branchPattern: data.branchPattern });
+  show('bot-once', true);
+}, 'Bot created; copy the one-time API key.'));
+$('load-bot').addEventListener('click', async () => {
+  setMessage('');
+  try {
+    const bot = await api(`/v1/bots/${encodeURIComponent($('bot-id').value.trim())}`);
+    $('bot-metadata').textContent = JSON.stringify(bot, null, 2);
+  } catch (error) { $('bot-metadata').textContent = error.message; }
+});
+$('rotate-bot').addEventListener('click', () => action(async () => {
+  const data = await api(`/v1/bots/${encodeURIComponent($('bot-id').value.trim())}/rotate`, 'POST', {});
+  $('bot-once').textContent = JSON.stringify({ id: data.id, apiKey: data.apiKey, scopes: data.scopes });
+  show('bot-once', true);
+}, 'Bot key rotated; copy the one-time replacement key.'));
+$('revoke-bot').addEventListener('click', () => action(() => api(`/v1/bots/${encodeURIComponent($('bot-id').value.trim())}/revoke`, 'POST', {}), 'Bot revoked.'));
+$('load-bot-audit').addEventListener('click', async () => {
+  setMessage('');
+  try {
+    const items = await api(`/v1/bots/${encodeURIComponent($('bot-id').value.trim())}/audit`);
+    textList($('bot-audit'), items, a => `${a.createdAt}: ${a.action} ${a.target} — ${a.outcome}${a.revision ? ' (' + a.revision + ')' : ''}`);
+  } catch (error) { $('bot-audit').textContent = error.message; }
+});
 
 initial();

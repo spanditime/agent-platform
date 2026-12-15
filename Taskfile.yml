@@ -49,6 +49,7 @@ tasks:
       - bash tests/fixtures/opencode/m1-mock-success.sh
       - bash tests/fixtures/forgejo/m0-api.sh
       - bash tests/fixtures/forgejo/m1-runner.sh
+      - bash tests/fixtures/forgejo/bot-credentials.sh
   validate:architecture:
     desc: Check documentation and repository hygiene
     cmds:

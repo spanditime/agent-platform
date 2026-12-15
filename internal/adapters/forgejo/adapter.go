@@ -31,6 +31,13 @@ type Pull struct {
 type Review struct {
 	State    string `json:"state"`
 	CommitID string `json:"commit_id"`
+	Reviewer *struct {
+		Login string `json:"login"`
+	} `json:"reviewer"`
+}
+type Comment struct {
+	ID      int64  `json:"id"`
+	HTMLURL string `json:"html_url"`
 }
 type Status struct {
 	ID      int64  `json:"id"`
@@ -151,4 +158,9 @@ func (a *Adapter) Protection(ctx context.Context, repo, branch string) (Protecti
 	var protection Protection
 	err := a.request(ctx, http.MethodGet, repo+"/branch_protections/"+url.PathEscape(branch), nil, &protection)
 	return protection, err
+}
+func (a *Adapter) CreateIssueComment(ctx context.Context, repo string, number int64, body string) (Comment, error) {
+	var comment Comment
+	err := a.request(ctx, http.MethodPost, repo+"/issues/"+strconv.FormatInt(number, 10)+"/comments", map[string]string{"body": body}, &comment)
+	return comment, err
 }

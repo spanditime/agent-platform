@@ -40,10 +40,10 @@ Open `http://127.0.0.1:8080/console` locally or through an approved TLS reverse 
 
 1. Create the first administrator (and paste the bootstrap secret on a non-loopback listener), or sign in. A generated password must be changed before any other action.
 2. Confirm the checklist shows the next eligible step, generate the credential key on the control plane, and confirm the key value is never displayed.
-3. Add a provider, add an enabled catalog model, register a project, save a workload mapping and create a worker. Confirm list reads never show API keys, key material or worker tokens.
+3. Add a provider, add an enabled catalog model, register a project, save a workload mapping, create a project bot (if needed), and create a worker. Confirm list reads never show API keys, bot keys, Forgejo bot tokens, key material or worker tokens.
 4. Reload the page. The session must restore only from the protected cookie; no credential is present in local/session storage, URLs or browser storage. Sign out and confirm the session no longer authorizes API reads.
 
-The server-rendered HTML and scripts are static; the console keeps the CSRF token and password fields in memory only. A worker's pre-issued UUID/token is shown once in the DOM after creation or rotation and is not stored by the browser; the operator writes it to the worker's private `0600` token file. Provider keys and encryption keys are never returned after submission.
+The server-rendered HTML and scripts are static; the console keeps the CSRF token and password fields in memory only. A worker's pre-issued UUID/token and a project bot's API key are shown once in the DOM after creation or rotation and are not stored by the browser; the operator writes worker tokens to the worker's private `0600` token file and bot keys to the bot process's private configuration. Bot creation, rotation and revocation use the same session/CSRF and recent-password re-authentication model as other sensitive changes. The console can inspect bot metadata and recent audit actions without displaying the API key or Forgejo bot-user token. Provider keys and encryption keys are never returned after submission.
 
 ## Credential inventory
 
@@ -58,7 +58,8 @@ The server-rendered HTML and scripts are static; the console keeps the CSRF toke
 | Forgejo service token | Private runtime file or environment | No | Replace file; restart verifier |
 | Forgejo webhook secret | Runtime configuration | No | Must differ from authentication tokens |
 | Worker UUID/token | UUID in PostgreSQL, SHA-256 token hash only | Token once at creation/rotation | Rotate/revoke |
-| Project bot API key | Planned in `05-project-bot-credentials` | Once | Rotate/revoke |
+| Project bot API key | SHA-256 hash in `bot_api_keys` | Once at creation/rotation | Rotate/revoke |
+| Forgejo bot-user token | AES-GCM ciphertext in `bot_forgejo_credentials` | No | Replace through bot management; grant brokerage fails closed if undecryptable |
 
 Detectable credential-purpose collisions are rejected at configuration validation, administrator creation/change, provider creation/update and credential-key import. Responses, status endpoints and pages omit secret values; tests scan the admin, setup-status, provider, model, project, mapping, worker, key-status and console responses for every configured secret.
 
