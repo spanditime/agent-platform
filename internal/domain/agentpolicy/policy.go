@@ -96,13 +96,9 @@ type Runtime struct {
 }
 
 type rawAgent struct {
-	RequiredModel  []string       `yaml:"requiredModel" json:"requiredModel"`
-	AllowedPaths   *[]string      `yaml:"allowedPaths" json:"allowedPaths"`
-	ProtectedPaths *[]string      `yaml:"protectedPaths" json:"protectedPaths"`
-	ReadOnly       bool           `yaml:"readOnly" json:"readOnly"`
-	Tools          *[]string      `yaml:"tools" json:"tools"`
-	SecretRefs     *[]string      `yaml:"secretRefs" json:"secretRefs"`
-	Policies       *AgentPolicies `yaml:"policies" json:"policies"`
+	Tools      *[]string      `yaml:"tools" json:"tools"`
+	SecretRefs *[]string      `yaml:"secretRefs" json:"secretRefs"`
+	Policies   *AgentPolicies `yaml:"policies" json:"policies"`
 }
 
 type AgentPolicies struct {
@@ -111,13 +107,9 @@ type AgentPolicies struct {
 }
 
 type PolicyAgent struct {
-	RequiredModel  []string      `json:"requiredModel"`
-	AllowedPaths   []string      `json:"allowedPaths"`
-	ProtectedPaths []string      `json:"protectedPaths"`
-	ReadOnly       bool          `json:"readOnly"`
-	Tools          []string      `json:"tools"`
-	SecretRefs     []string      `json:"secretRefs"`
-	Policies       AgentPolicies `json:"policies"`
+	Tools      []string      `json:"tools"`
+	SecretRefs []string      `json:"secretRefs"`
+	Policies   AgentPolicies `json:"policies"`
 }
 
 type Policy struct {
@@ -269,12 +261,13 @@ func ParsePolicy(raw []byte, roles map[string]Role) (Policy, error) {
 	if !SupportedIsolationProfiles[doc.Runtime.IsolationProfile] {
 		return Policy{}, invalid("unsupported_runtime_profile", "isolation profile %q is not approved", doc.Runtime.IsolationProfile)
 	}
-	if doc.ProtectedPaths == nil || len(*doc.ProtectedPaths) == 0 {
-		return Policy{}, invalid("missing_protected_paths", "agent policy must declare protectedPaths")
-	}
-	protected, err := normalizeScopeList(*doc.ProtectedPaths, true, "policy protectedPaths", true)
-	if err != nil {
-		return Policy{}, err
+	protected := []string{}
+	if doc.ProtectedPaths != nil && len(*doc.ProtectedPaths) > 0 {
+		var err error
+		protected, err = normalizeScopeList(*doc.ProtectedPaths, true, "policy protectedPaths", false)
+		if err != nil {
+			return Policy{}, err
+		}
 	}
 	if len(doc.Agents) == 0 {
 		return Policy{}, invalid("invalid_agent_policy", "agent policy must declare at least one role under agents")
@@ -286,29 +279,6 @@ func ParsePolicy(raw []byte, roles map[string]Role) (Policy, error) {
 		}
 		if _, ok := roles[roleID]; !ok {
 			return Policy{}, invalid("unknown_role", "agent policy references unknown role %q", roleID)
-		}
-		if err := ValidateCapabilityList(agent.RequiredModel, "policy agent "+roleID); err != nil {
-			return Policy{}, err
-		}
-		if agent.AllowedPaths == nil {
-			return Policy{}, invalid("missing_write_scope", "policy agent %q must declare allowedPaths", roleID)
-		}
-		if agent.ProtectedPaths == nil || len(*agent.ProtectedPaths) == 0 {
-			return Policy{}, invalid("missing_protected_paths", "policy agent %q must declare protectedPaths", roleID)
-		}
-		allowed, err := normalizeScopeList(*agent.AllowedPaths, true, "policy agent "+roleID+" allowedPaths", false)
-		if err != nil {
-			return Policy{}, err
-		}
-		if !agent.ReadOnly && len(allowed) == 0 {
-			return Policy{}, invalid("missing_write_scope", "non-read-only policy agent %q must declare allowedPaths", roleID)
-		}
-		if agent.ReadOnly && len(allowed) != 0 {
-			return Policy{}, invalid("invalid_agent_policy", "read-only policy agent %q must not declare allowedPaths", roleID)
-		}
-		agentProtected, err := normalizeScopeList(*agent.ProtectedPaths, true, "policy agent "+roleID+" protectedPaths", true)
-		if err != nil {
-			return Policy{}, err
 		}
 		if agent.Tools == nil || len(*agent.Tools) == 0 {
 			return Policy{}, invalid("invalid_agent_policy", "policy agent %q must declare tools", roleID)
@@ -341,9 +311,12 @@ func ParsePolicy(raw []byte, roles map[string]Role) (Policy, error) {
 		if agent.Policies == nil || !identifier.MatchString(agent.Policies.Work) || !identifier.MatchString(agent.Policies.Sandbox) {
 			return Policy{}, invalid("invalid_agent_policy", "policy agent %q must declare work and sandbox policies", roleID)
 		}
-		required := append([]string(nil), agent.RequiredModel...)
-		sort.Strings(required)
-		agents[roleID] = PolicyAgent{RequiredModel: required, AllowedPaths: allowed, ProtectedPaths: agentProtected, ReadOnly: agent.ReadOnly, Tools: tools, SecretRefs: secrets, Policies: AgentPolicies{Work: agent.Policies.Work, Sandbox: agent.Policies.Sandbox}}
+		agents[roleID] = PolicyAgent{Tools: tools, SecretRefs: secrets, Policies: AgentPolicies{Work: agent.Policies.Work, Sandbox: agent.Policies.Sandbox}}
+	}
+	for roleID := range roles {
+		if _, ok := agents[roleID]; !ok {
+			return Policy{}, invalid("invalid_agent_policy", "agent policy must configure tools and policies for role %q", roleID)
+		}
 	}
 	workloadRoles := map[string]string{}
 	for kind, roleID := range doc.WorkloadRoles {
@@ -356,22 +329,4 @@ func ParsePolicy(raw []byte, roles map[string]Role) (Policy, error) {
 		workloadRoles[kind] = roleID
 	}
 	return Policy{Version: doc.Version, Runtime: doc.Runtime, WorkloadRoles: workloadRoles, ProtectedPaths: protected, Agents: agents}, nil
-}
-
-// NormalizeRoleIDs adds any roles supplied without a policy agent mapping only
-// for storage validation; callers use ParseRole separately.
-func ValidatePolicyMatchesRole(agent PolicyAgent, role Role) bool {
-	return strings.Join(agent.RequiredModel, ",") == strings.Join(sorted(role.RequiredCapabilities), ",")
-}
-
-func sorted(values []string) []string {
-	result := append([]string(nil), values...)
-	sort.Strings(result)
-	return result
-}
-
-func sortStrings(values []string) []string {
-	result := append([]string(nil), values...)
-	sort.Strings(result)
-	return result
 }

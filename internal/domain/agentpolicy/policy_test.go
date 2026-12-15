@@ -25,13 +25,8 @@ runtime:
   isolationProfile: ` + profile + `
 workloadRoles:
   development: developer
-protectedPaths: ["openspec/specs/**", "docs/product/roadmap.yaml", "docs/governance/policy.yaml"]
 agents:
   developer:
-    requiredModel: [coding, tool-use, structured-output]
-    allowedPaths: ["cmd/**", "openspec/changes/**"]
-    protectedPaths: ["openspec/specs/**", "docs/product/roadmap.yaml", "docs/governance/policy.yaml"]
-    readOnly: false
     tools: [read, edit, write, bash, glob, grep]
     secretRefs: []
     policies:
@@ -88,13 +83,8 @@ func TestParsePolicyValidation(t *testing.T) {
 	}
 	unknownRole := []byte(`version: 1
 runtime: {kind: opencode, version: 2.4.1, isolationProfile: disposable-fixture}
-protectedPaths: ["openspec/specs/**"]
 agents:
   missing-role:
-    requiredModel: [coding]
-    allowedPaths: ["cmd/**"]
-    protectedPaths: ["openspec/specs/**"]
-    readOnly: false
     tools: [read]
     secretRefs: []
     policies: {work: repository-work-v1, sandbox: execution-isolation-v1}
@@ -102,21 +92,24 @@ agents:
 	if _, err := ParsePolicy(unknownRole, roles); ErrorCode(err) != "unknown_role" {
 		t.Fatalf("unknown role error = %v", err)
 	}
-	unknownCapability := []byte(`version: 1
+	duplicateRoleField := []byte(`version: 1
 runtime: {kind: opencode, version: 2.4.1, isolationProfile: disposable-fixture}
-protectedPaths: ["openspec/specs/**"]
 agents:
   developer:
-    requiredModel: [telepathy]
-    allowedPaths: ["cmd/**"]
-    protectedPaths: ["openspec/specs/**"]
-    readOnly: false
+    requiredModel: [coding]
     tools: [read]
     secretRefs: []
     policies: {work: repository-work-v1, sandbox: execution-isolation-v1}
 `)
-	if _, err := ParsePolicy(unknownCapability, roles); ErrorCode(err) != "unknown_capability" {
-		t.Fatalf("unknown capability error = %v", err)
+	if _, err := ParsePolicy(duplicateRoleField, roles); ErrorCode(err) != "invalid_agent_policy" {
+		t.Fatalf("duplicate role scope/capability field error = %v", err)
+	}
+	missingAgent := []byte(`version: 1
+runtime: {kind: opencode, version: 2.4.1, isolationProfile: disposable-fixture}
+agents: {}
+`)
+	if _, err := ParsePolicy(missingAgent, roles); ErrorCode(err) != "invalid_agent_policy" {
+		t.Fatalf("missing role agent config error = %v", err)
 	}
 }
 

@@ -110,24 +110,26 @@ func storeProjectPolicy(ctx context.Context, tx pgx.Tx, projectID string, roles 
 	sort.Strings(roleIDs)
 	for _, roleID := range roleIDs {
 		role := roles[roleID]
-		policyAgent, hasAgent := policy.Agents[roleID]
+		policyAgent := policy.Agents[roleID]
 		required := role.RequiredCapabilities
 		allowed := role.AllowedPaths
-		protectedPaths := role.ProtectedPaths
-		readOnly := role.ReadOnly
-		tools := []string{}
-		secrets := []string{}
-		workPolicy, sandboxPolicy := "unset", "unset"
-		if hasAgent {
-			required = policyAgent.RequiredModel
-			allowed = policyAgent.AllowedPaths
-			protectedPaths = policyAgent.ProtectedPaths
-			readOnly = policyAgent.ReadOnly
-			tools = policyAgent.Tools
-			secrets = policyAgent.SecretRefs
-			workPolicy = policyAgent.Policies.Work
-			sandboxPolicy = policyAgent.Policies.Sandbox
+		protectedPaths := append([]string(nil), role.ProtectedPaths...)
+		for _, extra := range policy.ProtectedPaths {
+			found := false
+			for _, existing := range protectedPaths {
+				if existing == extra {
+					found = true
+					break
+				}
+			}
+			if !found {
+				protectedPaths = append(protectedPaths, extra)
+			}
 		}
+		readOnly := role.ReadOnly
+		tools := policyAgent.Tools
+		secrets := policyAgent.SecretRefs
+		workPolicy, sandboxPolicy := policyAgent.Policies.Work, policyAgent.Policies.Sandbox
 		requiredJSON, _ := json.Marshal(required)
 		allowedJSON, _ := json.Marshal(allowed)
 		protectedJSON, _ := json.Marshal(protectedPaths)

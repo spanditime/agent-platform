@@ -46,13 +46,8 @@ workloadRoles:
   planning: ` + role + `
   development: ` + role + `
   bugfix: ` + role + `
-protectedPaths: ["openspec/specs/**", "docs/product/roadmap.yaml", "docs/governance/policy.yaml"]
 agents:
   ` + role + `:
-    requiredModel: [coding, tool-use, structured-output]
-    allowedPaths: [` + allowed + `]
-    protectedPaths: ["openspec/specs/**", "docs/product/roadmap.yaml", "docs/governance/policy.yaml", ".agents/roles/**", ".agent-platform/agents.yml", "project.yaml"]
-    readOnly: false
     tools: [read, edit, write, bash, glob, grep]
     secretRefs: []
     policies:

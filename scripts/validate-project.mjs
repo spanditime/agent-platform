@@ -125,18 +125,18 @@ if (configuredPolicy) {
   if (agentPolicy.runtime?.kind !== 'opencode') fail(configuredPolicy + ': runtime.kind must be opencode');
   if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(agentPolicy.runtime?.version ?? '')) fail(configuredPolicy + ': runtime.version must be pinned');
   if (agentPolicy.runtime?.isolationProfile !== 'disposable-fixture') fail(configuredPolicy + ': unsupported isolation profile ' + agentPolicy.runtime?.isolationProfile);
-  if (!Array.isArray(agentPolicy.protectedPaths) || !agentPolicy.protectedPaths.length) fail(configuredPolicy + ': missing protectedPaths');
-  for (const scope of agentPolicy.protectedPaths ?? []) if (!validScope(scope)) fail(configuredPolicy + ': invalid protected path ' + scope);
-  for (const [roleId, agent] of Object.entries(agentPolicy.agents ?? {})) {
+  if (agentPolicy.protectedPaths !== undefined) {
+    if (!Array.isArray(agentPolicy.protectedPaths) || !agentPolicy.protectedPaths.length) fail(configuredPolicy + ': protectedPaths must be a non-empty array when declared');
+    for (const scope of agentPolicy.protectedPaths ?? []) if (!validScope(scope)) fail(configuredPolicy + ': invalid protected path ' + scope);
+  }
+  const configuredAgents = agentPolicy.agents ?? {};
+  for (const roleId of roleIds) if (!configuredAgents[roleId]) fail(configuredPolicy + ': missing agent configuration for role ' + roleId);
+  for (const [roleId, agent] of Object.entries(configuredAgents)) {
     const label = configuredPolicy + ' agents.' + roleId;
     if (!roleIds.includes(roleId)) fail(label + ': unknown role');
-    if (!Array.isArray(agent.requiredModel) || !agent.requiredModel.length) fail(label + ': missing requiredModel');
-    for (const capability of agent.requiredModel ?? []) if (!capabilityVocabulary.has(capability)) fail(label + ': unknown capability ' + capability);
-    if (!Array.isArray(agent.allowedPaths)) fail(label + ': missing allowedPaths');
-    if (!Array.isArray(agent.protectedPaths) || !agent.protectedPaths.length) fail(label + ': missing protectedPaths');
-    for (const scope of [...(agent.allowedPaths ?? []), ...(agent.protectedPaths ?? [])]) if (!validScope(scope)) fail(label + ': invalid path scope ' + scope);
-    if (agent.readOnly && (agent.allowedPaths ?? []).length) fail(label + ': read-only role must not declare allowedPaths');
-    if (!agent.readOnly && !(agent.allowedPaths ?? []).length) fail(label + ': non-read-only role must declare allowedPaths');
+    for (const duplicate of ['requiredModel', 'allowedPaths', 'protectedPaths', 'readOnly']) {
+      if (duplicate in agent) fail(label + ': duplicate role field ' + duplicate + ' belongs in .agents/roles/' + roleId + '.yaml');
+    }
     if (!Array.isArray(agent.tools) || !agent.tools.length) fail(label + ': missing tools');
     if (!Array.isArray(agent.secretRefs)) fail(label + ': missing secretRefs');
     if (!agent.policies?.work || !agent.policies?.sandbox) fail(label + ': missing work/sandbox policy');

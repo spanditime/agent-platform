@@ -37,16 +37,8 @@ workloadRoles:
   planning: developer
   development: developer
   bugfix: developer
-protectedPaths:
-${protectedPaths.map(value => `  - "${value}"`).join('\n')}
 agents:
   developer:
-    requiredModel: [coding, tool-use, structured-output]
-    allowedPaths:
-${allowedYaml}
-    protectedPaths:
-${protectedYaml}
-    readOnly: false
     tools: [read, edit, write, bash, glob, grep, list, todowrite]
     secretRefs: []
     policies:
