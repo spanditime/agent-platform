@@ -87,3 +87,18 @@ The repository SHALL declare the sandbox profile — backend, image, writable al
 #### Scenario: Unknown backend
 - **WHEN** a profile names a backend the worker does not support
 - **THEN** the worker refuses the attempt with an explicit capability failure
+
+### Requirement: REQ-ISO-007 Declarative sandbox policies
+The sandbox profile SHALL declare the strict behavior as repository-owned policy — filesystem allowlist, network egress allowlist, process and resource limits, and sandbox policies. The worker SHALL enforce the declared policy strictly and SHALL fail closed and record the deviation when an attempt tries to exceed it. [Source: `docs/product/scope.md`; `docs/product/project-contract.md`; newly proposed.]
+
+#### Scenario: Declared policy enforced
+- **WHEN** an attempt stays within the declared allowlist, egress and limits
+- **THEN** the sandbox permits the work and records the policy revision
+
+#### Scenario: Deviation fails closed
+- **WHEN** an attempt tries to exceed a declared policy (write outside the allowlist, unapproved egress, or exceed a resource limit)
+- **THEN** the sandbox denies the action and records the deviation
+
+#### Scenario: Policy revision pinned
+- **WHEN** an attempt runs against a project revision
+- **THEN** the sandbox enforces the policy revision pinned at claim, not a later change

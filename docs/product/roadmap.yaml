@@ -29,11 +29,11 @@ milestones:
     status: planned
     objective: Make the platform operable and self-hosted enough to deliver a real change in this repository, then schedule independent and dependent tasks continuously with safe recovery.
     dependsOn: [M1]
-    targetCapabilities: [admin-console, worker-token-registration, docker-sandbox-execution, project-agent-policy, project-bot-credentials, secret-broker, change-delivery-queue, task-blocker-projections, automatic-change-continuation, dependency-DAG, conflict-keys, quotas, cancellation, retry, leases, n8n-feedback]
+    targetCapabilities: [admin-console, worker-token-registration, docker-sandbox-execution, project-agent-policy, project-bot-credentials, secret-broker, change-delivery-queue, task-blocker-projections, automatic-change-continuation, dependency-DAG, conflict-keys, quotas, cancellation, retry, leases, n8n-feedback, agent-session-execution]
     acceptanceCriteria: [automatic-discovery-and-sequential-delivery, one-real-change-delivered-through-the-platform, two-independent-tasks, blocked-dependent-task, review-correction, crash-recovery]
     sourceRefs: [docs/architecture/scheduling-and-workers.md, docs/architecture/isolation-and-environments.md, docs/product/project-contract.md]
-    requirementIds: [REQ-ADM-001, REQ-ADM-002, REQ-ADM-003, REQ-ADM-004, REQ-ADM-005, REQ-ADM-006, REQ-ADM-007, REQ-WRK-003, REQ-WRK-004, REQ-WRK-005, REQ-ISO-001, REQ-ISO-002, REQ-ISO-003, REQ-ISO-004, REQ-ISO-005, REQ-ISO-006, REQ-ROL-001, REQ-ROL-002, REQ-ROL-003, REQ-ROL-004, REQ-ROL-005, REQ-ROL-006, REQ-BOT-001, REQ-BOT-002, REQ-BOT-003, REQ-BOT-004, REQ-BOT-005, REQ-BOT-006, REQ-SEC-001, REQ-SEC-002, REQ-SEC-003, REQ-SEC-004, REQ-SEC-005, REQ-SEC-006, REQ-QUE-001, REQ-QUE-002, REQ-QUE-003, REQ-QUE-004, REQ-QUE-005, REQ-QUE-006, REQ-QUE-007, REQ-QUE-008]
-    changeRefs: [openspec/changes/10-code-factory-operating-model, openspec/changes/01-admin-console, openspec/changes/02-worker-token-registration, openspec/changes/11-docker-sandbox-execution, openspec/changes/04-project-agent-policy, openspec/changes/05-project-bot-credentials, openspec/changes/06-secret-broker, openspec/changes/06a-change-delivery-queue, openspec/changes/07-dogfood-first-change]
+    requirementIds: [REQ-ADM-001, REQ-ADM-002, REQ-ADM-003, REQ-ADM-004, REQ-ADM-005, REQ-ADM-006, REQ-ADM-007, REQ-WRK-003, REQ-WRK-004, REQ-WRK-005, REQ-ISO-001, REQ-ISO-002, REQ-ISO-003, REQ-ISO-004, REQ-ISO-005, REQ-ISO-006, REQ-ISO-007, REQ-ROL-001, REQ-ROL-002, REQ-ROL-003, REQ-ROL-004, REQ-ROL-005, REQ-ROL-006, REQ-ROL-007, REQ-BOT-001, REQ-BOT-002, REQ-BOT-003, REQ-BOT-004, REQ-BOT-005, REQ-BOT-006, REQ-SEC-001, REQ-SEC-002, REQ-SEC-003, REQ-SEC-004, REQ-SEC-005, REQ-SEC-006, REQ-SEC-007, REQ-QUE-001, REQ-QUE-002, REQ-QUE-003, REQ-QUE-004, REQ-QUE-005, REQ-QUE-006, REQ-QUE-007, REQ-QUE-008, REQ-EXE-001, REQ-EXE-002, REQ-EXE-003, REQ-EXE-004, REQ-EXE-005]
+    changeRefs: [openspec/changes/10-code-factory-operating-model, openspec/changes/01-admin-console, openspec/changes/02-worker-token-registration, openspec/changes/11-docker-sandbox-execution, openspec/changes/13-agent-session-execution, openspec/changes/04-project-agent-policy, openspec/changes/05-project-bot-credentials, openspec/changes/06-secret-broker, openspec/changes/06a-change-delivery-queue, openspec/changes/07-dogfood-first-change]
   - id: M3
     goalRefs: [G3, G5]
     status: planned
@@ -90,3 +90,12 @@ milestones:
     acceptanceCriteria: [multiple-projects-and-workers, controlled-dogfooding]
     sourceRefs: [docs/product/roadmap.md]
     changeRefs: [openspec/changes/archive/2026-12-03-packaging-deployment-readiness]
+  - id: M9
+    goalRefs: [G6]
+    status: planned
+    objective: Meter and bound the cost and behavior of autonomous work, and surface operational metrics that improve delivery.
+    dependsOn: [M8]
+    targetCapabilities: [cost-metering, per-provider-spend-attribution, per-role-spend-attribution, per-project-spend-attribution, per-task-spend-limits, total-project-cost, error-frequency-metrics, meta-metrics]
+    acceptanceCriteria: [per-provider-and-role-spend-attribution, per-task-max-spend-enforcement, total-project-cost-view, frequent-error-log-surfaced]
+    sourceRefs: [docs/product/roadmap.md]
+    changeRefs: []

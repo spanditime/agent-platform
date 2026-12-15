@@ -8,6 +8,7 @@
 
 - Re-declare the per-attempt confinement requirements (`REQ-ISO-001`…`REQ-ISO-005`) with Docker Sandboxes as the backend.
 - Add an in-repo sandbox profile: the repository declares the backend, image, writable allowlist, network egress allowlist and resource limits in `project.yaml`; the worker resolves and enforces it for both operator-local and control-plane attempts.
+- Treat the sandbox profile as the declarative strict-behavior contract: filesystem, network, process and resource policies are repository-owned and enforced fail-closed.
 - Verify the `sbx` runtime interface (version, image format, resource and network controls) with dated evidence before implementation relies on it.
 - Fail closed: refuse the attempt when the sandbox cannot be established; no fallback to an unconfined launch, and no rootful Docker socket exposed to agents.
 

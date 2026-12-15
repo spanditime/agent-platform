@@ -17,3 +17,5 @@ M6 — learning: structured lessons, retrospective workflows, improvement schedu
 M7 — governance: independent audits, fitness functions, scoped blocking, remediation and strategic reporting.
 
 M8 — scaling/self-development: multiple projects and workers, isolation, fairness, release packaging and controlled dogfooding.
+
+M9 — metering and improvement (pre-planned, no iteration yet): collect spend by provider, agent role and project; enforce per-task maximum spend and surface total project cost; collect meta metrics such as frequent-error logs to improve the project.

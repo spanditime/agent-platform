@@ -87,3 +87,18 @@ The control plane SHALL support rotating and revoking secrets and versions, SHAL
 #### Scenario: Audit a grant
 - **WHEN** a job receives a secret grant
 - **THEN** the audit record identifies project, job, secret name, version, requester and time without the value
+
+### Requirement: REQ-SEC-007 Agent-runtime secrets
+The control plane SHALL store agent-runtime secrets — API tokens, MCP tokens and provider credentials — referenced by name in the project agent policy. It SHALL deliver them to an approved agent attempt only as short-lived grants bound to the role's declared secret references, never as durable values in the repository, prompt, workspace, logs or results. [Source: `docs/product/governance.md`; `docs/architecture/isolation-and-environments.md`; newly proposed.]
+
+#### Scenario: MCP token grant
+- **WHEN** an approved attempt uses a role-declared MCP token
+- **THEN** the platform delivers a short-lived grant and the token value never appears in the repository or agent transcript
+
+#### Scenario: Repository never contains the token
+- **WHEN** the repository declares an agent-runtime secret
+- **THEN** it references the secret by name only and stores no value
+
+#### Scenario: Revoked agent-runtime secret
+- **WHEN** an agent-runtime secret is revoked
+- **THEN** new grants fail immediately and in-flight grants expire at their bound time

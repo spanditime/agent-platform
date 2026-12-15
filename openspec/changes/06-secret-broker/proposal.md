@@ -6,7 +6,7 @@ Automated tests against external services need credentials, but the repository m
 
 ## What Changes
 
-- Add project- and environment-scoped secret definitions with versioned values stored encrypted by the control plane. Reads return metadata only, never plaintext.
+- Add project- and environment-scoped secret definitions with versioned values stored encrypted by the control plane. Reads return metadata only, never plaintext. Secrets include agent-runtime credentials — API tokens, MCP tokens and provider credentials — referenced by name in the project agent policy and delivered as short-lived grants.
 - Let a job or test step request a short-lived secret grant by reference. The grant is bound to the project, job, environment, secret version and expiry, and is audited.
 - Keep secrets out of repository files, task definitions, CI configuration, agent prompts, workspace files, logs and durable results by default. A coding agent SHALL NOT receive a secret unless an approved test step explicitly requests it.
 - Support optional external secret backends such as Vault or SOPS-encrypted files, with fail-closed behavior and no silent fallback to an in-memory or fake value.

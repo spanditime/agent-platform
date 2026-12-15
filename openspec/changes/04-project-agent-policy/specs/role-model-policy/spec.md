@@ -103,3 +103,22 @@ The control plane SHALL persist task and spec issues with stable IDs, severity, 
 #### Scenario: Resolve issue
 - **WHEN** an authorized human or approved change resolves the issue
 - **THEN** the issue records the resolver, resolution and resulting revision
+
+### Requirement: REQ-ROL-007 Declarative agent setup
+The project agent policy SHALL declare, for each role, the tool set the agent may use, the secret references it may access, and the policies that apply — the repository work policy and the sandbox policy. The worker SHALL configure the agent with only the declared tools and secret references and SHALL deny anything not declared. [Source: `docs/product/governance.md`; `docs/architecture/isolation-and-environments.md`; newly proposed.]
+
+#### Scenario: Declared tools only
+- **WHEN** an agent attempts to use a tool not declared for its role
+- **THEN** the tool is unavailable and the attempt records the denial
+
+#### Scenario: Declared secret references
+- **WHEN** a role declares a secret reference (e.g. an MCP token) by name
+- **THEN** the platform resolves a short-lived grant for the approved attempt and never exposes a durable value
+
+#### Scenario: Policies applied
+- **WHEN** the worker prepares an attempt
+- **THEN** it applies the repository work policy and the sandbox policy declared for the role
+
+#### Scenario: Undeclared secret
+- **WHEN** an agent requests a secret not declared for its role
+- **THEN** the request is denied and recorded
