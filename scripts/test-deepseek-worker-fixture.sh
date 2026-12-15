@@ -49,10 +49,11 @@ for _ in $(seq 1 50); do
   if curl -fsS http://127.0.0.1:39124/readyz >/dev/null 2>&1; then break; fi
   sleep 0.1
 done
-curl -fsS -X POST http://127.0.0.1:39124/v1/projects -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data "{\"id\":\"fixture\",\"repositoryUrl\":\"$fixture_dir/repo\",\"credentialRef\":\"none\",\"stableBranch\":\"main\",\"sourceRevision\":\"$baseline\"}" >/dev/null
+node scripts/fixture-agent-policy.mjs fixture "$fixture_dir/repo" "$baseline" "$fixture_dir/project.json"
+curl -fsS -X POST http://127.0.0.1:39124/v1/projects -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data-binary @"$fixture_dir/project.json" >/dev/null
 curl -fsS -X POST http://127.0.0.1:39124/v1/projects/fixture/tasks -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data "{\"id\":\"work\",\"revision\":1,\"sourceCommit\":\"$baseline\",\"bootstrap\":true,\"definition\":{\"id\":\"work\",\"revision\":1,\"projectId\":\"fixture\",\"scope\":\"Create agent-result.txt containing agent-produced\",\"workloadKind\":\"bugfix\"}}" >/dev/null
 curl -fsS -X POST http://127.0.0.1:39124/v1/providers -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data '{"id":"deepseek","baseUrl":"http://127.0.0.1:39125","apiKey":"deepseek-fixture-key","enabled":true}' >/dev/null
-curl -fsS -X POST http://127.0.0.1:39124/v1/models -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data '{"id":"cheap-bugfix","providerId":"deepseek","modelSlug":"deepseek-flash","enabled":true}' >/dev/null
+curl -fsS -X POST http://127.0.0.1:39124/v1/models -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data '{"id":"cheap-bugfix","providerId":"deepseek","modelSlug":"deepseek-flash","enabled":true,"capabilities":["coding","tool-use","structured-output"]}' >/dev/null
 curl -fsS -X PUT http://127.0.0.1:39124/v1/projects/fixture/models/bugfix -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data '{"modelId":"cheap-bugfix"}' >/dev/null
 curl -fsS -X POST http://127.0.0.1:39124/v1/workers -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data '{}' >"$fixture_dir/worker.json"
 worker_id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).id)' "$fixture_dir/worker.json")"

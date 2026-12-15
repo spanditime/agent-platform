@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/spanditime/agent-platform/internal/adapters/opencode"
+	"github.com/spanditime/agent-platform/internal/domain/agentpolicy"
 	"github.com/spanditime/agent-platform/internal/worker/workspace"
 )
 
@@ -35,20 +36,34 @@ func main() {
 }
 
 type claim struct {
-	JobID          string `json:"jobId"`
-	AttemptID      string `json:"attemptId"`
-	FencingToken   int64  `json:"fencingToken"`
-	BaselineCommit string `json:"baselineCommit"`
-	RepositoryURL  string `json:"repositoryUrl"`
-	GitURL         string `json:"gitURL"`
-	GitToken       string `json:"gitToken"`
-	GitCommitName  string `json:"gitCommitName"`
-	GitCommitEmail string `json:"gitCommitEmail"`
-	Model          string `json:"model"`
-	ProviderID     string `json:"providerId"`
-	InferenceURL   string `json:"inferenceURL"`
-	InferenceToken string `json:"inferenceToken"`
-	Definition     struct {
+	JobID                       string                                   `json:"jobId"`
+	AttemptID                   string                                   `json:"attemptId"`
+	FencingToken                int64                                    `json:"fencingToken"`
+	BaselineCommit              string                                   `json:"baselineCommit"`
+	RepositoryURL               string                                   `json:"repositoryUrl"`
+	GitURL                      string                                   `json:"gitURL"`
+	GitToken                    string                                   `json:"gitToken"`
+	GitCommitName               string                                   `json:"gitCommitName"`
+	GitCommitEmail              string                                   `json:"gitCommitEmail"`
+	Model                       string                                   `json:"model"`
+	ProviderID                  string                                   `json:"providerId"`
+	InferenceURL                string                                   `json:"inferenceURL"`
+	InferenceToken              string                                   `json:"inferenceToken"`
+	RoleID                      string                                   `json:"roleId"`
+	RoleRevision                int64                                    `json:"roleRevision"`
+	CapabilityRevision          int64                                    `json:"capabilityRevision"`
+	ProjectPolicyRevision       int64                                    `json:"projectPolicyRevision"`
+	AllowedPaths                []string                                 `json:"allowedPaths"`
+	ProtectedPaths              []string                                 `json:"protectedPaths"`
+	ProtectedPathAuthorizations []agentpolicy.ProtectedPathAuthorization `json:"protectedPathAuthorizations"`
+	Tools                       []string                                 `json:"tools"`
+	SecretRefs                  []string                                 `json:"secretRefs"`
+	Policies                    struct {
+		Work    string `json:"work"`
+		Sandbox string `json:"sandbox"`
+	} `json:"policies"`
+	Runtime    agentpolicy.Runtime `json:"runtime"`
+	Definition struct {
 		Scope string `json:"scope"`
 	} `json:"definition"`
 }
@@ -56,8 +71,11 @@ type claim struct {
 var claimHex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func validateClaim(job claim) error {
-	if job.JobID == "" || job.AttemptID == "" || job.FencingToken < 1 || job.BaselineCommit == "" || job.RepositoryURL == "" || job.ProviderID == "" || job.Model == "" || job.Definition.Scope == "" || !claimHex.MatchString(job.InferenceToken) {
+	if job.JobID == "" || job.AttemptID == "" || job.FencingToken < 1 || job.BaselineCommit == "" || job.RepositoryURL == "" || job.ProviderID == "" || job.Model == "" || job.RoleID == "" || job.RoleRevision < 1 || job.CapabilityRevision < 1 || job.ProjectPolicyRevision < 1 || job.ProtectedPaths == nil || job.AllowedPaths == nil || job.Definition.Scope == "" || !claimHex.MatchString(job.InferenceToken) {
 		return errors.New("incomplete worker claim")
+	}
+	if job.Runtime.Kind != "opencode" || job.Runtime.Version == "" || job.Runtime.IsolationProfile != "disposable-fixture" {
+		return errors.New("unsupported agent runtime profile")
 	}
 	if repository, err := url.Parse(job.RepositoryURL); err == nil && (repository.Scheme == "http" || repository.Scheme == "https") {
 		gitURL, gitErr := url.Parse(job.GitURL)
@@ -472,16 +490,29 @@ func executeClaim(ctx context.Context, c client, job claim) error {
 		} else {
 			var captured opencode.Result
 			captured, err = adapter.ExecuteClaim(runCtx, job.BaselineCommit, job.ProviderID, job.Model, job.InferenceURL, job.InferenceToken, job.Definition.Scope)
-			if err == nil {
-				err = publishFixtureChange(runCtx, work, job, c.token, &captured)
-			}
 			result = captured
 			exit = captured.ExitStatus
+			if err == nil {
+				violations := agentpolicy.EvaluateWorkspacePaths(work, captured.ChangedFiles, job.AllowedPaths, job.ProtectedPaths, job.ProtectedPathAuthorizations, job.BaselineCommit)
+				if len(violations) > 0 {
+					err = errors.New("protected-path write guard stopped attempt")
+					exit = 1
+					result = map[string]any{"error": err.Error(), "baselineCommit": job.BaselineCommit, "changedFiles": captured.ChangedFiles, "protectedPathViolations": violations, "captured": captured}
+				} else {
+					err = publishFixtureChange(runCtx, work, job, c.token, &captured)
+					result = captured
+					exit = captured.ExitStatus
+				}
+			}
 		}
 	}
 	cancelRun()
 	if err != nil {
-		result = map[string]any{"error": err.Error(), "baselineCommit": job.BaselineCommit, "captured": result}
+		if existing, ok := result.(map[string]any); !ok || existing["protectedPathViolations"] == nil {
+			result = map[string]any{"error": err.Error(), "baselineCommit": job.BaselineCommit, "captured": result}
+		} else {
+			existing["error"] = err.Error()
+		}
 		if exit == 0 {
 			exit = 1
 		}

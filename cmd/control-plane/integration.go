@@ -36,6 +36,12 @@ func (a *api) getJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response := map[string]any{"id": id, "taskId": task, "taskRevision": revision, "executionState": execution, "integrationState": integration}
+	issues, issueErr := a.issuesForJob(r, id)
+	if issueErr != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	response["issues"] = issues
 	if pullRequestNumber != nil {
 		response["pullRequestNumber"] = *pullRequestNumber
 	}

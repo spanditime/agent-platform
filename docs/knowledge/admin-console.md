@@ -74,3 +74,7 @@ Detectable credential-purpose collisions are rejected at configuration validatio
 - Live browser automation and a live ChatGPT account were not run; the HTTP-level tests cover the console assets, session lifecycle and management flows.
 - A live TLS reverse-proxy deployment was not tested. Cookie `Secure` behavior is verified on TLS requests in unit tests.
 - External Forgejo/webhook live connectivity is represented by setup-status configuration checks only; the existing M1 Forgejo fixture remains the integration evidence.
+
+## Task and spec issues
+
+The console lists open task/spec issues returned by `GET /v1/issues?status=open` and shows them on task/job views. Capability mismatch issues name the role, model and missing capabilities; protected-path issues name the affected path and attempt evidence without credential values. Issues survive restart with stable IDs and are resolved through the authenticated API (`POST /v1/issues/{id}/resolve`); resolving records the actor, resolution and optional resulting revision.

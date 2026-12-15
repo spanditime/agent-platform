@@ -1,18 +1,28 @@
-# Proposed project agent policy for Agent Platform.
-# Status: planned in openspec/changes/04-project-agent-policy; not yet consumed or enforced.
+# Project-owned agent runtime policy for Agent Platform.
+# Schema: contracts/agent-policy/schema.json
 version: 1
 runtime:
   kind: opencode
   version: 2.4.1
-  isolationProfile: native-confined
+  isolationProfile: disposable-fixture
+workloadRoles:
+  planning: requirements-analyst
+  development: developer
+  bugfix: developer
+protectedPaths:
+  - "openspec/specs/**"
+  - "docs/product/roadmap.yaml"
+  - "docs/governance/policy.yaml"
+  - ".agents/roles/**"
+  - ".agent-platform/agents.yml"
+  - "project.yaml"
 agents:
-  developer:
-    requiredModel: [coding, tool-use, structured-output]
+  architect:
+    requiredModel: [planning, structured-output, long-context]
     allowedPaths:
-      - "cmd/**"
-      - "internal/**"
-      - "tests/**"
-      - "openspec/changes/<approved-change>/**"
+      - "docs/architecture/**"
+      - "docs/decisions/**"
+      - "openspec/changes/**"
     protectedPaths:
       - "openspec/specs/**"
       - "docs/product/roadmap.yaml"
@@ -20,6 +30,189 @@ agents:
       - ".agents/roles/**"
       - ".agent-platform/agents.yml"
       - "project.yaml"
-  reviewer:
+    readOnly: false
+    tools: [read, write, edit, glob, grep]
+    secretRefs: []
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1
+  developer:
+    requiredModel: [coding, tool-use, structured-output]
+    allowedPaths:
+      - "cmd/**"
+      - "internal/**"
+      - "tests/**"
+      - "scripts/**"
+      - "templates/**"
+      - "contracts/**"
+      - "agents/**"
+      - "openspec/changes/**"
+      - "go.mod"
+      - "go.sum"
+    protectedPaths:
+      - "openspec/specs/**"
+      - "docs/product/roadmap.yaml"
+      - "docs/governance/policy.yaml"
+      - ".agents/roles/**"
+      - ".agent-platform/agents.yml"
+      - "project.yaml"
+    readOnly: false
+    tools: [read, edit, write, bash, glob, grep, list, todowrite]
+    secretRefs: []
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1
+  documentation-maintainer:
+    requiredModel: [planning, structured-output]
+    allowedPaths:
+      - "docs/**"
+      - "openspec/changes/**"
+      - "README.md"
+    protectedPaths:
+      - "openspec/specs/**"
+      - "docs/product/roadmap.yaml"
+      - "docs/governance/policy.yaml"
+      - ".agents/roles/**"
+      - ".agent-platform/agents.yml"
+      - "project.yaml"
+    readOnly: false
+    tools: [read, edit, write, glob, grep]
+    secretRefs: []
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1
+  independent-reviewer:
     requiredModel: [review, long-context, structured-output]
+    allowedPaths: []
+    protectedPaths:
+      - "openspec/specs/**"
+      - "docs/product/roadmap.yaml"
+      - "docs/governance/policy.yaml"
+      - ".agents/roles/**"
+      - ".agent-platform/agents.yml"
+      - "project.yaml"
     readOnly: true
+    tools: [read, glob, grep, list]
+    secretRefs: []
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1
+  iteration-planner:
+    requiredModel: [planning, structured-output]
+    allowedPaths:
+      - "openspec/changes/**"
+    protectedPaths:
+      - "openspec/specs/**"
+      - "docs/product/roadmap.yaml"
+      - "docs/governance/policy.yaml"
+      - ".agents/roles/**"
+      - ".agent-platform/agents.yml"
+      - "project.yaml"
+    readOnly: false
+    tools: [read, write, edit, glob, grep]
+    secretRefs: []
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1
+  project-auditor:
+    requiredModel: [review, long-context, structured-output]
+    allowedPaths: []
+    protectedPaths:
+      - "openspec/specs/**"
+      - "docs/product/roadmap.yaml"
+      - "docs/governance/policy.yaml"
+      - ".agents/roles/**"
+      - ".agent-platform/agents.yml"
+      - "project.yaml"
+    readOnly: true
+    tools: [read, glob, grep, list]
+    secretRefs: []
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1
+  requirements-analyst:
+    requiredModel: [planning, structured-output, long-context]
+    allowedPaths:
+      - "openspec/changes/**"
+    protectedPaths:
+      - "openspec/specs/**"
+      - "docs/product/roadmap.yaml"
+      - "docs/governance/policy.yaml"
+      - ".agents/roles/**"
+      - ".agent-platform/agents.yml"
+      - "project.yaml"
+    readOnly: false
+    tools: [read, write, edit, glob, grep]
+    secretRefs: []
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1
+  retrospective-agent:
+    requiredModel: [planning, structured-output]
+    allowedPaths:
+      - "docs/governance/lessons/**"
+      - "openspec/changes/**"
+    protectedPaths:
+      - "openspec/specs/**"
+      - "docs/product/roadmap.yaml"
+      - "docs/governance/policy.yaml"
+      - ".agents/roles/**"
+      - ".agent-platform/agents.yml"
+      - "project.yaml"
+    readOnly: false
+    tools: [read, write, edit, glob, grep]
+    secretRefs: []
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1
+  strategic-planner:
+    requiredModel: [planning, long-context, structured-output]
+    allowedPaths:
+      - "openspec/changes/**"
+    protectedPaths:
+      - "openspec/specs/**"
+      - "docs/product/roadmap.yaml"
+      - "docs/governance/policy.yaml"
+      - ".agents/roles/**"
+      - ".agent-platform/agents.yml"
+      - "project.yaml"
+    readOnly: false
+    tools: [read, write, edit, glob, grep]
+    secretRefs: []
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1
+  technical-researcher:
+    requiredModel: [planning, tool-use, structured-output]
+    allowedPaths:
+      - "docs/knowledge/**"
+      - "docs/decisions/**"
+    protectedPaths:
+      - "openspec/specs/**"
+      - "docs/product/roadmap.yaml"
+      - "docs/governance/policy.yaml"
+      - ".agents/roles/**"
+      - ".agent-platform/agents.yml"
+      - "project.yaml"
+    readOnly: false
+    tools: [read, write, edit, bash, glob, grep, webfetch]
+    secretRefs: []
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1
+  verification-agent:
+    requiredModel: [review, tool-use, structured-output]
+    allowedPaths: []
+    protectedPaths:
+      - "openspec/specs/**"
+      - "docs/product/roadmap.yaml"
+      - "docs/governance/policy.yaml"
+      - ".agents/roles/**"
+      - ".agent-platform/agents.yml"
+      - "project.yaml"
+    readOnly: true
+    tools: [read, bash, glob, grep, list]
+    secretRefs: []
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1

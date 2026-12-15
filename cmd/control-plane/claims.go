@@ -6,10 +6,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/spanditime/agent-platform/internal/adapters/forgejo"
+	"github.com/spanditime/agent-platform/internal/domain/agentpolicy"
 )
 
 const leaseDuration = 2 * time.Minute
@@ -57,6 +59,37 @@ type completeInput struct {
 	Result       json.RawMessage `json:"result"`
 }
 
+type roleSnapshot struct {
+	ID                   string                    `json:"id"`
+	Revision             int64                     `json:"revision"`
+	RequiredCapabilities []string                  `json:"requiredCapabilities"`
+	AllowedPaths         []string                  `json:"allowedPaths"`
+	ProtectedPaths       []string                  `json:"protectedPaths"`
+	ReadOnly             bool                      `json:"readOnly"`
+	Tools                []string                  `json:"tools"`
+	SecretRefs           []string                  `json:"secretRefs"`
+	Policies             agentpolicy.AgentPolicies `json:"policies"`
+	Runtime              agentpolicy.Runtime       `json:"runtime"`
+}
+
+func writeClaimIssue(w http.ResponseWriter, r *http.Request, tx pgx.Tx, issue issueRecord, code string, extra map[string]any) {
+	issueID, err := recordIssue(r.Context(), tx, issue)
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	body := map[string]any{"error": code, "issueId": issueID}
+	for key, value := range extra {
+		body[key] = value
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 409, body)
+}
+
 func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 	workerID := r.PathValue("id")
 	if !equalWorkerID(r, workerID) {
@@ -85,10 +118,10 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, "worker_not_active")
 		return
 	}
-	var jobID, taskID, baseline, repositoryURL string
+	var jobID, taskID, projectID, baseline, repositoryURL string
 	var definition json.RawMessage
 	var revision int64
-	err = tx.QueryRow(r.Context(), `SELECT j.id,j.task_id,j.task_revision,t.source_commit,p.repository_url,t.definition FROM jobs j JOIN task_definitions t ON t.id=j.task_id AND t.revision=j.task_revision JOIN projects p ON p.id=t.project_id WHERE j.execution_state='ready' AND NOT EXISTS (SELECT 1 FROM leases l WHERE l.job_id=j.id) ORDER BY j.created_at,j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1`).Scan(&jobID, &taskID, &revision, &baseline, &repositoryURL, &definition)
+	err = tx.QueryRow(r.Context(), `SELECT j.id,j.task_id,j.task_revision,t.project_id,t.source_commit,p.repository_url,t.definition FROM jobs j JOIN task_definitions t ON t.id=j.task_id AND t.revision=j.task_revision JOIN projects p ON p.id=t.project_id WHERE j.execution_state='ready' AND NOT EXISTS (SELECT 1 FROM leases l WHERE l.job_id=j.id) AND NOT EXISTS (SELECT 1 FROM issues i WHERE i.job_id=j.id AND i.status='open') ORDER BY j.created_at,j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1`).Scan(&jobID, &taskID, &revision, &projectID, &baseline, &repositoryURL, &definition)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := tx.Commit(r.Context()); err != nil {
 			writeError(w, 500, "storage_error")
@@ -106,15 +139,124 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, "invalid_workload_kind")
 		return
 	}
-	var modelID, modelName, providerID string
-	var mappingRevision, modelRevision int64
-	err = tx.QueryRow(r.Context(), `SELECT m.model_id,m.revision,c.model_slug,c.revision,c.provider_id FROM project_model_mappings m JOIN model_catalog c ON c.id=m.model_id AND c.enabled=true JOIN task_definitions t ON t.project_id=m.project_id WHERE t.id=$1 AND t.revision=$2 AND m.workload_kind=$3`, taskID, revision, kind).Scan(&modelID, &mappingRevision, &modelName, &modelRevision, &providerID)
+	taskPolicyInput, policyInputErr := parseTaskPolicyInput(definition)
+	if policyInputErr != nil {
+		writeValidationError(w, policyInputErr)
+		return
+	}
+	var workloadRolesRaw, runtimeRaw []byte
+	var policyRevision int64
+	var isolationProfile string
+	err = tx.QueryRow(r.Context(), `SELECT workload_roles,runtime,revision,isolation_profile FROM project_agent_policies WHERE project_id=$1 FOR SHARE`, projectID).Scan(&workloadRolesRaw, &runtimeRaw, &policyRevision, &isolationProfile)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, 409, "model_mapping_unavailable")
+		issue := issueRecord{IssueKey: "claim:" + taskID + ":" + jobID + ":agent-policy-missing", Kind: "task", Severity: "error", ProjectID: projectID, TaskID: taskID, TaskRevision: revision, JobID: jobID, Capability: "agent-policy", Evidence: map[string]any{"reason": "agent_policy_missing", "projectId": projectID}}
+		writeClaimIssue(w, r, tx, issue, "agent_policy_missing", nil)
 		return
 	}
 	if err != nil {
 		writeError(w, 500, "storage_error")
+		return
+	}
+	workloadRoles := map[string]string{}
+	if json.Unmarshal(workloadRolesRaw, &workloadRoles) != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	var runtimeConfig agentpolicy.Runtime
+	if json.Unmarshal(runtimeRaw, &runtimeConfig) != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	runtimeConfig.IsolationProfile = isolationProfile
+	if runtimeConfig.Kind != "opencode" || !agentpolicy.SupportedIsolationProfiles[isolationProfile] {
+		issue := issueRecord{IssueKey: "claim:" + taskID + ":" + jobID + ":runtime-unavailable", Kind: "task", Severity: "error", ProjectID: projectID, TaskID: taskID, TaskRevision: revision, JobID: jobID, Capability: "runtime", Evidence: map[string]any{"reason": "unsupported_runtime_profile", "runtime": runtimeConfig}}
+		writeClaimIssue(w, r, tx, issue, "unsupported_runtime_profile", nil)
+		return
+	}
+	roleID := taskPolicyInput.Role
+	if roleID == "" {
+		roleID = workloadRoles[kind]
+	}
+	if roleID == "" {
+		switch kind {
+		case "planning":
+			roleID = "requirements-analyst"
+		default:
+			roleID = "developer"
+		}
+	}
+	var requiredRaw, allowedRaw, protectedRaw, toolsRaw, secretsRaw []byte
+	var roleRevision int64
+	var readOnly bool
+	var workPolicy, sandboxPolicy string
+	err = tx.QueryRow(r.Context(), `SELECT required_capabilities,allowed_paths,protected_paths,read_only,tools,secret_refs,work_policy,sandbox_policy,revision FROM project_roles WHERE project_id=$1 AND role_id=$2 FOR SHARE`, projectID, roleID).Scan(&requiredRaw, &allowedRaw, &protectedRaw, &readOnly, &toolsRaw, &secretsRaw, &workPolicy, &sandboxPolicy, &roleRevision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		issue := issueRecord{IssueKey: "claim:" + taskID + ":" + jobID + ":role-unavailable:" + roleID, Kind: "task", Severity: "error", ProjectID: projectID, TaskID: taskID, TaskRevision: revision, JobID: jobID, Capability: roleID, Evidence: map[string]any{"reason": "role_unavailable", "roleId": roleID, "workloadKind": kind}}
+		writeClaimIssue(w, r, tx, issue, "role_unavailable", nil)
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	var required, allowed, protectedPaths, tools, secrets []string
+	if json.Unmarshal(requiredRaw, &required) != nil || json.Unmarshal(allowedRaw, &allowed) != nil || json.Unmarshal(protectedRaw, &protectedPaths) != nil || json.Unmarshal(toolsRaw, &tools) != nil || json.Unmarshal(secretsRaw, &secrets) != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	if allowed == nil {
+		allowed = []string{}
+	}
+	if tools == nil {
+		tools = []string{}
+	}
+	if secrets == nil {
+		secrets = []string{}
+	}
+	if protectedPaths == nil {
+		protectedPaths = []string{}
+	}
+	var modelID, modelName, providerID string
+	var mappingRevision, modelRevision, capabilityRevision int64
+	var modelEnabled bool
+	var modelExists bool
+	err = tx.QueryRow(r.Context(), `SELECT m.model_id,m.revision,c.model_slug,c.revision,c.provider_id,c.enabled,c.capability_revision,c.id IS NOT NULL FROM project_model_mappings m LEFT JOIN model_catalog c ON c.id=m.model_id WHERE m.project_id=$1 AND m.workload_kind=$2`, projectID, kind).Scan(&modelID, &mappingRevision, &modelName, &modelRevision, &providerID, &modelEnabled, &capabilityRevision, &modelExists)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (!modelExists || !modelEnabled)) {
+		reason := "model_mapping_unavailable"
+		if err == nil && modelExists && !modelEnabled {
+			reason = "model_disabled"
+		}
+		issue := issueRecord{IssueKey: "claim:" + taskID + ":" + jobID + ":mapping:" + kind + ":" + reason, Kind: "task", Severity: "error", ProjectID: projectID, TaskID: taskID, TaskRevision: revision, JobID: jobID, Capability: kind, Evidence: map[string]any{"reason": reason, "workloadKind": kind, "roleId": roleID, "modelId": modelID}}
+		writeClaimIssue(w, r, tx, issue, "model_mapping_unavailable", nil)
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	var capRaw []byte
+	if err = tx.QueryRow(r.Context(), `SELECT coalesce(json_agg(capability ORDER BY capability),'[]'::json) FROM model_capabilities WHERE model_id=$1`, modelID).Scan(&capRaw); err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	declared := []string{}
+	if json.Unmarshal(capRaw, &declared) != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	declaredSet := map[string]bool{}
+	for _, capability := range declared {
+		declaredSet[capability] = true
+	}
+	missing := []string{}
+	for _, capability := range required {
+		if !declaredSet[capability] {
+			missing = append(missing, capability)
+		}
+	}
+	if len(missing) > 0 {
+		issue := issueRecord{IssueKey: "claim:" + taskID + ":" + jobID + ":capability:" + roleID + ":" + modelID + ":" + strings.Join(missing, ","), Kind: "task", Severity: "error", ProjectID: projectID, TaskID: taskID, TaskRevision: revision, JobID: jobID, Capability: strings.Join(missing, ","), Evidence: map[string]any{"reason": "model_capability_mismatch", "roleId": roleID, "modelId": modelID, "modelSlug": modelName, "required": required, "declared": declared, "missing": missing, "capabilityRevision": capabilityRevision}}
+		writeClaimIssue(w, r, tx, issue, "model_capability_mismatch", map[string]any{"missingCapabilities": missing})
 		return
 	}
 	listen := a.cfg.ListenAddr
@@ -181,8 +323,23 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 	if gitURL != "" {
 		gitURL = "http://" + listen + "/v1/git/" + attemptID + repositoryPath(repositoryURL)
 	}
+	snapshot := roleSnapshot{ID: roleID, Revision: roleRevision, RequiredCapabilities: required, AllowedPaths: allowed, ProtectedPaths: protectedPaths, ReadOnly: readOnly, Tools: tools, SecretRefs: secrets, Policies: agentpolicy.AgentPolicies{Work: workPolicy, Sandbox: sandboxPolicy}, Runtime: runtimeConfig}
+	snapshotJSON, err := json.Marshal(snapshot)
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	authorizations := taskPolicyInput.ProtectedPathAuthorizations
+	if authorizations == nil {
+		authorizations = []agentpolicy.ProtectedPathAuthorization{}
+	}
+	authorizationJSON, err := json.Marshal(authorizations)
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
 	deadline := time.Now().UTC().Add(leaseDuration)
-	_, err = tx.Exec(r.Context(), `INSERT INTO attempts(id,job_id,worker_id,fencing_token,state,baseline_commit,policy_revision,config_revision,model_id,model_slug,model_revision,mapping_revision,connection_revision,inference_token_hash,provider_id,git_token_hash) VALUES($1,$2,$3,$4,'running',$5,'bootstrap-v1','bootstrap-v1',$6,$7,$8,$9,$10,$11,$12,$13)`, attemptID, jobID, workerID, token, baseline, modelID, modelName, modelRevision, mappingRevision, connectionRevision, inferenceHash, providerID, gitHash)
+	_, err = tx.Exec(r.Context(), `INSERT INTO attempts(id,job_id,worker_id,fencing_token,state,baseline_commit,policy_revision,config_revision,model_id,model_slug,model_revision,mapping_revision,connection_revision,inference_token_hash,provider_id,git_token_hash,role_id,role_revision,capability_revision,project_policy_revision,role_snapshot,protected_path_authorizations) VALUES($1,$2,$3,$4,'running',$5,'bootstrap-v1','bootstrap-v1',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`, attemptID, jobID, workerID, token, baseline, modelID, modelName, modelRevision, mappingRevision, connectionRevision, inferenceHash, providerID, gitHash, roleID, roleRevision, capabilityRevision, policyRevision, snapshotJSON, authorizationJSON)
 	if err != nil {
 		writeError(w, 500, "storage_error")
 		return
@@ -198,7 +355,18 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{"jobId": jobID, "attemptId": attemptID, "fencingToken": token, "taskId": taskID, "taskRevision": revision, "baselineCommit": baseline, "repositoryUrl": repositoryURL, "gitURL": gitURL, "gitToken": gitToken, "gitCommitName": gitCommitName, "gitCommitEmail": gitCommitEmail, "definition": definition, "modelId": modelID, "providerId": providerID, "model": modelName, "inferenceToken": inferenceToken, "inferenceURL": "http://" + listen + "/v1/inference/" + attemptID, "policyRevision": "bootstrap-v1", "deadline": deadline})
+	writeJSON(w, 200, map[string]any{
+		"jobId": jobID, "attemptId": attemptID, "fencingToken": token, "taskId": taskID, "taskRevision": revision,
+		"baselineCommit": baseline, "repositoryUrl": repositoryURL, "gitURL": gitURL, "gitToken": gitToken,
+		"gitCommitName": gitCommitName, "gitCommitEmail": gitCommitEmail, "definition": definition,
+		"modelId": modelID, "providerId": providerID, "model": modelName, "modelRevision": modelRevision,
+		"mappingRevision": mappingRevision, "capabilityRevision": capabilityRevision,
+		"inferenceToken": inferenceToken, "inferenceURL": "http://" + listen + "/v1/inference/" + attemptID,
+		"policyRevision": "bootstrap-v1", "projectPolicyRevision": policyRevision, "deadline": deadline,
+		"roleId": roleID, "roleRevision": roleRevision, "allowedPaths": allowed, "protectedPaths": protectedPaths,
+		"protectedPathAuthorizations": authorizations, "tools": tools, "secretRefs": secrets,
+		"policies": snapshot.Policies, "runtime": runtimeConfig,
+	})
 }
 
 func repositoryPath(raw string) string {
@@ -225,6 +393,39 @@ func (a *api) heartbeat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"deadline": deadline})
 }
 
+func changedFilesFromResult(result json.RawMessage) []string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(result, &fields) != nil {
+		return nil
+	}
+	paths := []string{}
+	collect := func(raw json.RawMessage) {
+		var values []string
+		if json.Unmarshal(raw, &values) == nil {
+			paths = append(paths, values...)
+		}
+	}
+	for _, key := range []string{"changedFiles", "changedPaths"} {
+		if raw, ok := fields[key]; ok {
+			collect(raw)
+		}
+	}
+	if captured, ok := fields["captured"]; ok {
+		paths = append(paths, changedFilesFromResult(captured)...)
+	}
+	return paths
+}
+
+func workerViolationsFromResult(result json.RawMessage) []agentpolicy.Violation {
+	var fields struct {
+		Violations []agentpolicy.Violation `json:"protectedPathViolations"`
+	}
+	if json.Unmarshal(result, &fields) != nil {
+		return nil
+	}
+	return fields.Violations
+}
+
 func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 	var in completeInput
 	if readJSON(w, r, &in) != nil || in.FencingToken < 1 || !json.Valid(in.Result) {
@@ -237,8 +438,10 @@ func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	var jobID string
-	err = tx.QueryRow(r.Context(), `SELECT l.job_id FROM leases l JOIN attempts a ON a.id=l.attempt_id WHERE l.attempt_id=$1 AND l.fencing_token=$2 AND l.expires_at>now() AND a.state='running' AND a.worker_id=$3 FOR UPDATE OF l`, r.PathValue("id"), in.FencingToken, authenticatedWorkerID(r)).Scan(&jobID)
+	var jobID, taskID, projectID, baseline, roleID string
+	var taskRevision int64
+	var snapshotRaw, authorizationRaw []byte
+	err = tx.QueryRow(r.Context(), `SELECT l.job_id,j.task_id,j.task_revision,t.project_id,a.baseline_commit,coalesce(a.role_id,''),a.role_snapshot,a.protected_path_authorizations FROM leases l JOIN attempts a ON a.id=l.attempt_id JOIN jobs j ON j.id=l.job_id JOIN task_definitions t ON t.id=j.task_id AND t.revision=j.task_revision WHERE l.attempt_id=$1 AND l.fencing_token=$2 AND l.expires_at>now() AND a.state='running' AND a.worker_id=$3 FOR UPDATE OF l`, r.PathValue("id"), in.FencingToken, authenticatedWorkerID(r)).Scan(&jobID, &taskID, &taskRevision, &projectID, &baseline, &roleID, &snapshotRaw, &authorizationRaw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 409, "stale_lease")
 		return
@@ -247,9 +450,47 @@ func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
+	violations := []agentpolicy.Violation{}
+	if len(snapshotRaw) > 0 && string(snapshotRaw) != "null" {
+		var snapshot roleSnapshot
+		if json.Unmarshal(snapshotRaw, &snapshot) == nil {
+			authorizations := []agentpolicy.ProtectedPathAuthorization{}
+			if len(authorizationRaw) > 0 && string(authorizationRaw) != "null" {
+				_ = json.Unmarshal(authorizationRaw, &authorizations)
+			}
+			violations = append(violations, agentpolicy.EvaluatePaths(changedFilesFromResult(in.Result), snapshot.AllowedPaths, snapshot.ProtectedPaths, authorizations, baseline)...)
+		}
+	}
+	violations = append(violations, workerViolationsFromResult(in.Result)...)
+	issueIDs := []string{}
+	if len(violations) > 0 {
+		seen := map[string]bool{}
+		for _, violation := range violations {
+			key := "guard:" + r.PathValue("id") + ":" + violation.Reason + ":" + violation.Path
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			kind := "spec"
+			capability := "protected-path"
+			if violation.Reason == "outside_allowed_scope" {
+				kind = "task"
+				capability = "write-scope"
+			}
+			issueID, issueErr := recordIssue(r.Context(), tx, issueRecord{
+				IssueKey: key, Kind: kind, Severity: "error", ProjectID: projectID, TaskID: taskID, TaskRevision: taskRevision, JobID: jobID, AttemptID: r.PathValue("id"), Capability: capability,
+				Evidence: map[string]any{"reason": violation.Reason, "path": violation.Path, "changedFiles": changedFilesFromResult(in.Result), "baselineCommit": baseline, "roleId": roleID},
+			})
+			if issueErr != nil {
+				writeError(w, 500, "storage_error")
+				return
+			}
+			issueIDs = append(issueIDs, issueID)
+		}
+	}
 	state := "implemented"
 	attemptState := "completed"
-	if in.ExitStatus != 0 {
+	if in.ExitStatus != 0 || len(violations) > 0 {
 		state = "failed"
 		attemptState = "failed"
 	}
@@ -263,10 +504,14 @@ func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	_, err = tx.Exec(r.Context(), `UPDATE jobs SET execution_state=$2,updated_at=now() WHERE id=$1`, jobID, state)
+	_, err = tx.Exec(r.Context(), `UPDATE jobs SET execution_state=$2,integration_state=CASE WHEN $2='failed' THEN 'blocked' ELSE integration_state END,updated_at=now() WHERE id=$1`, jobID, state)
 	if err != nil || tx.Commit(r.Context()) != nil {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"jobId": jobID, "executionState": state})
+	response := map[string]any{"jobId": jobID, "executionState": state}
+	if len(issueIDs) > 0 {
+		response["issueIds"] = issueIDs
+	}
+	writeJSON(w, 200, response)
 }

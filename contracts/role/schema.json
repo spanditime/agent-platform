@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent role declaration",
+  "type": "object",
+  "required": ["apiVersion", "kind", "id", "status", "capabilities", "writeScopes"],
+  "properties": {
+    "apiVersion": {"const": "agent-platform.dev/v1alpha1"},
+    "kind": {"const": "AgentRole"},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+    "status": {"type": "string", "enum": ["declarative-only", "enforced-contract"]},
+    "readOnly": {"type": "boolean"},
+    "capabilities": {
+      "type": "object",
+      "required": ["requiredModel"],
+      "additionalProperties": false,
+      "properties": {
+        "requiredModel": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/capability"}
+        }
+      }
+    },
+    "writeScopes": {
+      "type": "object",
+      "required": ["allowed", "protected"],
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {"type": "array", "items": {"$ref": "#/$defs/pathScope"}},
+        "protected": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/pathScope"}}
+      }
+    }
+  },
+  "$defs": {
+    "capability": {
+      "type": "string",
+      "enum": ["coding", "planning", "review", "tool-use", "structured-output", "vision", "long-context"]
+    },
+    "pathScope": {
+      "type": "string",
+      "minLength": 1,
+      "not": {"pattern": "(^/|\\\\|(^|/)\\.\\.(/|$)|[<>]|//)"}
+    }
+  }
+}

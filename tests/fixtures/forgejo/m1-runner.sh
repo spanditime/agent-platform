@@ -137,11 +137,12 @@ node "$fixture_dir/mock.mjs" "$fixture_dir/provider.calls" "$mock_port" >"$fixtu
 "$fixture_dir/control-plane" >"$fixture_dir/control.log" 2>&1 & control_pid=$!
 for _ in $(seq 1 50); do if curl -fsS "http://127.0.0.1:$control_port/readyz" >/dev/null 2>&1; then break; fi; sleep 0.1; done
 api="http://127.0.0.1:$control_port/v1"
-curl -fsS -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d "{\"id\":\"fixture\",\"repositoryUrl\":\"http://127.0.0.1:$port/fixture/fixture.git\",\"credentialRef\":\"none\",\"stableBranch\":\"main\",\"sourceRevision\":\"$baseline\"}" "$api/projects" >/dev/null
+node scripts/fixture-agent-policy.mjs fixture "http://127.0.0.1:$port/fixture/fixture.git" "$baseline" "$fixture_dir/project.json"
+curl -fsS -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data-binary @"$fixture_dir/project.json" "$api/projects" >/dev/null
 curl -fsS -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d "{\"id\":\"delivery\",\"revision\":1,\"sourceCommit\":\"$baseline\",\"bootstrap\":true,\"definition\":{\"id\":\"delivery\",\"revision\":1,\"projectId\":\"fixture\",\"scope\":\"Create agent-result.txt containing agent-produced\",\"workloadKind\":\"development\"}}" "$api/projects/fixture/tasks" >"$fixture_dir/task.json"
 job_id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).jobId)' "$fixture_dir/task.json")"
 curl -fsS -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d "{\"id\":\"fixture-provider\",\"baseUrl\":\"http://127.0.0.1:$mock_port\",\"apiKey\":\"fixture-provider-key\",\"enabled\":true}" "$api/providers" >/dev/null
-curl -fsS -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{"id":"fixture-model","providerId":"fixture-provider","modelSlug":"fixture-coder","enabled":true}' "$api/models" >/dev/null
+curl -fsS -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{"id":"fixture-model","providerId":"fixture-provider","modelSlug":"fixture-coder","enabled":true,"capabilities":["coding","tool-use","structured-output"]}' "$api/models" >/dev/null
 curl -fsS -X PUT -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{"modelId":"fixture-model"}' "$api/projects/fixture/models/development" >/dev/null
 curl -fsS -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{}' "$api/workers" >"$fixture_dir/worker.json"
 worker_id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).id)' "$fixture_dir/worker.json")"

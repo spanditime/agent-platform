@@ -78,10 +78,12 @@ func TestPostgresAPIProviderRouting(t *testing.T) {
 		t.Fatalf("unsafe provider list: %s", got.Body.String())
 	}
 	const sha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	if got := call("POST", "/v1/projects", "admin", projectInput{ID: "deepseek-project", RepositoryURL: "https://example.invalid/fixture/repo", CredentialRef: "fixture", StableBranch: "main", SourceRevision: sha}); got.Code != 201 {
+	deepseekProject := policyProjectInput("deepseek-project", "https://example.invalid/fixture/repo", sha)
+	deepseekProject.CredentialRef = "fixture"
+	if got := call("POST", "/v1/projects", "admin", deepseekProject); got.Code != 201 {
 		t.Fatalf("project status %d", got.Code)
 	}
-	if got := call("POST", "/v1/models", "admin", modelInput{ID: "cheap-bugfix", ProviderID: "deepseek", ModelSlug: "deepseek-flash", Enabled: true}); got.Code != 201 {
+	if got := call("POST", "/v1/models", "admin", policyModelInput("cheap-bugfix", "deepseek", "deepseek-flash")); got.Code != 201 {
 		t.Fatalf("model status %d: %s", got.Code, got.Body.String())
 	}
 	if got := call("PUT", "/v1/projects/deepseek-project/models/bugfix", "admin", map[string]string{"modelId": "cheap-bugfix"}); got.Code != 200 {
