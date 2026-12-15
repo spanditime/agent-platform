@@ -56,8 +56,13 @@ func (a *api) setupStatus(w http.ResponseWriter, r *http.Request) {
 	for _, step := range steps {
 		responseSteps = append(responseSteps, setupStep{ID: step.id, Title: step.title, Status: step.status, Prerequisites: step.prerequisites, Detail: step.detail})
 	}
+	openIssues, err := a.openIssuesSummary(r)
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{"steps": responseSteps, "nextStep": next, "complete": complete})
+	writeJSON(w, 200, map[string]any{"steps": responseSteps, "nextStep": next, "complete": complete, "openIssues": openIssues})
 }
 
 func (a *api) buildSetupStatus(r *http.Request) ([]rawSetupStep, error) {

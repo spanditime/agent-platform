@@ -1,7 +1,7 @@
 apiVersion: agent-platform.dev/v1alpha1
 kind: AgentRole
 id: strategic-planner
-status: declarative-only
+status: enforced-contract
 purpose: "Assess roadmap progress against product goals"
 responsibilities:
   - "compare delivered outcomes with goals"
@@ -44,3 +44,20 @@ completionCriteria:
 escalationConditions:
   - "material product direction is undecided"
 securityNote: Declarative guidance only; this file does not configure Codex permissions or enforce isolation.
+
+readOnly: false
+capabilities:
+  requiredModel:
+    - "planning"
+    - "long-context"
+    - "structured-output"
+writeScopes:
+  allowed:
+    - "openspec/changes/**"
+  protected:
+    - "openspec/specs/**"
+    - "docs/product/roadmap.yaml"
+    - "docs/governance/policy.yaml"
+    - ".agents/roles/**"
+    - ".agent-platform/agents.yml"
+    - "project.yaml"

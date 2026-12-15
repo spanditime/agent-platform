@@ -1,7 +1,7 @@
 apiVersion: agent-platform.dev/v1alpha1
 kind: AgentRole
 id: independent-reviewer
-status: declarative-only
+status: enforced-contract
 purpose: "Evaluate a change with separate context where possible"
 responsibilities:
   - "inspect diff against specs"
@@ -43,3 +43,19 @@ completionCriteria:
 escalationConditions:
   - "review cannot be independent or evidence is missing"
 securityNote: Declarative guidance only; this file does not configure Codex permissions or enforce isolation.
+
+readOnly: true
+capabilities:
+  requiredModel:
+    - "review"
+    - "long-context"
+    - "structured-output"
+writeScopes:
+  allowed: []
+  protected:
+    - "openspec/specs/**"
+    - "docs/product/roadmap.yaml"
+    - "docs/governance/policy.yaml"
+    - ".agents/roles/**"
+    - ".agent-platform/agents.yml"
+    - "project.yaml"

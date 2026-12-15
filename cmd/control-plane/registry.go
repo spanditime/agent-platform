@@ -11,17 +11,20 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/spanditime/agent-platform/internal/domain/agentpolicy"
 )
 
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 var commitID = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 
 type projectInput struct {
-	ID             string `json:"id"`
-	RepositoryURL  string `json:"repositoryUrl"`
-	CredentialRef  string `json:"credentialRef"`
-	StableBranch   string `json:"stableBranch"`
-	SourceRevision string `json:"sourceRevision"`
+	ID             string                     `json:"id"`
+	RepositoryURL  string                     `json:"repositoryUrl"`
+	CredentialRef  string                     `json:"credentialRef"`
+	StableBranch   string                     `json:"stableBranch"`
+	SourceRevision string                     `json:"sourceRevision"`
+	AgentPolicy    json.RawMessage            `json:"agentPolicy,omitempty"`
+	Roles          map[string]json.RawMessage `json:"roles,omitempty"`
 }
 type taskInput struct {
 	ID           string          `json:"id"`
@@ -53,7 +56,18 @@ func (a *api) createProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_project")
 		return
 	}
-	_, err := a.db.Exec(r.Context(), `INSERT INTO projects(id,repository_url,credential_ref,stable_branch,source_revision) VALUES($1,$2,$3,$4,$5)`, in.ID, in.RepositoryURL, in.CredentialRef, in.StableBranch, in.SourceRevision)
+	roles, policy, parseErr := parseProjectAgentInput(in)
+	if parseErr != nil {
+		writeValidationError(w, parseErr)
+		return
+	}
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	_, err = tx.Exec(r.Context(), `INSERT INTO projects(id,repository_url,credential_ref,stable_branch,source_revision) VALUES($1,$2,$3,$4,$5)`, in.ID, in.RepositoryURL, in.CredentialRef, in.StableBranch, in.SourceRevision)
 	if conflict(err) {
 		writeError(w, 409, "project_exists")
 		return
@@ -62,6 +76,16 @@ func (a *api) createProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
+	if err = storeProjectPolicy(r.Context(), tx, in.ID, roles, policy); err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	if err = tx.Commit(r.Context()); err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	in.AgentPolicy = nil
+	in.Roles = nil
 	writeJSON(w, 201, in)
 }
 func (a *api) listProjects(w http.ResponseWriter, r *http.Request) {
@@ -118,6 +142,17 @@ func (a *api) createTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_workload_kind")
 		return
 	}
+	policyInput, policyErr := parseTaskPolicyInput(in.Definition)
+	if policyErr != nil {
+		writeValidationError(w, policyErr)
+		return
+	}
+	for _, auth := range policyInput.ProtectedPathAuthorizations {
+		if auth.BaseRevision != in.SourceCommit {
+			writeValidationError(w, &agentpolicy.ValidationError{Code: "invalid_protected_authorization", Detail: "protected path authorization baseRevision must equal the task sourceCommit"})
+			return
+		}
+	}
 	jobID, err := randomID()
 	if err != nil {
 		writeError(w, 500, "id_error")
@@ -161,7 +196,12 @@ func (a *api) getTask(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 500, "storage_error")
 			return
 		}
-		items = append(items, map[string]any{"id": id, "revision": revision, "projectId": project, "sourceCommit": source, "definition": definition, "jobId": job, "executionState": execution, "integrationState": integration})
+		issues, issueErr := a.issuesForTask(r, id, revision)
+		if issueErr != nil {
+			writeError(w, 500, "storage_error")
+			return
+		}
+		items = append(items, map[string]any{"id": id, "revision": revision, "projectId": project, "sourceCommit": source, "definition": definition, "jobId": job, "executionState": execution, "integrationState": integration, "issues": issues})
 	}
 	if rows.Err() != nil {
 		writeError(w, 500, "storage_error")

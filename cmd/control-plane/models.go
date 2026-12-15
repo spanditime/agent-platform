@@ -1,27 +1,48 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/spanditime/agent-platform/internal/domain/agentpolicy"
 )
 
 var modelSlug = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 
 type modelInput struct {
-	ID         string `json:"id"`
-	ProviderID string `json:"providerId"`
-	ModelSlug  string `json:"modelSlug"`
-	Enabled    bool   `json:"enabled"`
+	ID           string   `json:"id"`
+	ProviderID   string   `json:"providerId"`
+	ModelSlug    string   `json:"modelSlug"`
+	Enabled      bool     `json:"enabled"`
+	Capabilities []string `json:"capabilities,omitempty"`
+}
+
+func modelCapabilitiesJSON(ctx context.Context, db dbExecutor, modelID string) ([]string, error) {
+	var raw []byte
+	err := db.QueryRow(ctx, `SELECT coalesce(json_agg(capability ORDER BY capability),'[]'::json) FROM model_capabilities WHERE model_id=$1`, modelID).Scan(&raw)
+	if err != nil {
+		return nil, err
+	}
+	capabilities := []string{}
+	if err := json.Unmarshal(raw, &capabilities); err != nil {
+		return nil, err
+	}
+	return capabilities, nil
 }
 
 func (a *api) createModel(w http.ResponseWriter, r *http.Request) {
 	var in modelInput
 	if readJSON(w, r, &in) != nil || !identifier.MatchString(in.ID) || !modelSlug.MatchString(in.ModelSlug) {
 		writeError(w, 400, "invalid_model")
+		return
+	}
+	capabilities, err := agentpolicy.NormalizeCapabilities(in.Capabilities)
+	if err != nil {
+		writeValidationError(w, err)
 		return
 	}
 	if in.ProviderID == "" {
@@ -31,7 +52,13 @@ func (a *api) createModel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "provider_not_found")
 		return
 	}
-	_, err := a.db.Exec(r.Context(), `INSERT INTO model_catalog(id,provider_id,model_slug,enabled) VALUES($1,$2,$3,$4)`, in.ID, in.ProviderID, in.ModelSlug, in.Enabled)
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	_, err = tx.Exec(r.Context(), `INSERT INTO model_catalog(id,provider_id,model_slug,enabled,capability_revision) VALUES($1,$2,$3,$4,1)`, in.ID, in.ProviderID, in.ModelSlug, in.Enabled)
 	if conflict(err) {
 		writeError(w, 409, "model_exists")
 		return
@@ -40,14 +67,25 @@ func (a *api) createModel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	writeJSON(w, 201, map[string]any{"id": in.ID, "providerId": in.ProviderID, "modelSlug": in.ModelSlug, "enabled": in.Enabled, "revision": 1})
+	for _, capability := range capabilities {
+		if _, err = tx.Exec(r.Context(), `INSERT INTO model_capabilities(model_id,capability) VALUES($1,$2)`, in.ID, capability); err != nil {
+			writeError(w, 500, "storage_error")
+			return
+		}
+	}
+	if err = tx.Commit(r.Context()); err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	writeJSON(w, 201, map[string]any{"id": in.ID, "providerId": in.ProviderID, "modelSlug": in.ModelSlug, "enabled": in.Enabled, "capabilities": capabilities, "revision": 1, "capabilityRevision": 1})
 }
 
 func (a *api) updateModel(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ProviderID string `json:"providerId"`
-		ModelSlug  string `json:"modelSlug"`
-		Enabled    bool   `json:"enabled"`
+		ProviderID   string    `json:"providerId"`
+		ModelSlug    string    `json:"modelSlug"`
+		Enabled      bool      `json:"enabled"`
+		Capabilities *[]string `json:"capabilities"`
 	}
 	if readJSON(w, r, &in) != nil || !modelSlug.MatchString(in.ModelSlug) {
 		writeError(w, 400, "invalid_model")
@@ -57,8 +95,27 @@ func (a *api) updateModel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "provider_not_found")
 		return
 	}
-	var revision int64
-	err := a.db.QueryRow(r.Context(), `UPDATE model_catalog SET model_slug=$2,provider_id=coalesce(nullif($4,''),provider_id),enabled=$3,revision=revision+1,updated_at=now() WHERE id=$1 RETURNING revision`, r.PathValue("id"), in.ModelSlug, in.Enabled, in.ProviderID).Scan(&revision)
+	var normalized []string
+	if in.Capabilities != nil {
+		var err error
+		normalized, err = agentpolicy.NormalizeCapabilities(*in.Capabilities)
+		if err != nil {
+			writeValidationError(w, err)
+			return
+		}
+	}
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	var revision, capabilityRevision int64
+	if in.Capabilities != nil {
+		err = tx.QueryRow(r.Context(), `UPDATE model_catalog SET model_slug=$2,provider_id=coalesce(nullif($4,''),provider_id),enabled=$3,revision=revision+1,capability_revision=capability_revision+1,updated_at=now() WHERE id=$1 RETURNING revision,capability_revision`, r.PathValue("id"), in.ModelSlug, in.Enabled, in.ProviderID).Scan(&revision, &capabilityRevision)
+	} else {
+		err = tx.QueryRow(r.Context(), `UPDATE model_catalog SET model_slug=$2,provider_id=coalesce(nullif($4,''),provider_id),enabled=$3,revision=revision+1,updated_at=now() WHERE id=$1 RETURNING revision,capability_revision`, r.PathValue("id"), in.ModelSlug, in.Enabled, in.ProviderID).Scan(&revision, &capabilityRevision)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 404, "model_not_found")
 		return
@@ -67,11 +124,32 @@ func (a *api) updateModel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": r.PathValue("id"), "modelSlug": in.ModelSlug, "enabled": in.Enabled, "revision": revision})
+	if in.Capabilities != nil {
+		if _, err = tx.Exec(r.Context(), `DELETE FROM model_capabilities WHERE model_id=$1`, r.PathValue("id")); err != nil {
+			writeError(w, 500, "storage_error")
+			return
+		}
+		for _, capability := range normalized {
+			if _, err = tx.Exec(r.Context(), `INSERT INTO model_capabilities(model_id,capability) VALUES($1,$2)`, r.PathValue("id"), capability); err != nil {
+				writeError(w, 500, "storage_error")
+				return
+			}
+		}
+	}
+	if err = tx.Commit(r.Context()); err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	capabilities, err := modelCapabilitiesJSON(r.Context(), a.db, r.PathValue("id"))
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"id": r.PathValue("id"), "modelSlug": in.ModelSlug, "enabled": in.Enabled, "capabilities": capabilities, "revision": revision, "capabilityRevision": capabilityRevision})
 }
 
 func (a *api) listModels(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT id,provider_id,model_slug,enabled,revision FROM model_catalog ORDER BY id`)
+	rows, err := a.db.Query(r.Context(), `SELECT c.id,c.provider_id,c.model_slug,c.enabled,c.revision,c.capability_revision,coalesce((SELECT json_agg(mc.capability ORDER BY mc.capability) FROM model_capabilities mc WHERE mc.model_id=c.id),'[]'::json) FROM model_catalog c ORDER BY c.id`)
 	if err != nil {
 		writeError(w, 500, "storage_error")
 		return
@@ -81,12 +159,18 @@ func (a *api) listModels(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id, providerID, slug string
 		var enabled bool
-		var revision int64
-		if rows.Scan(&id, &providerID, &slug, &enabled, &revision) != nil {
+		var revision, capabilityRevision int64
+		var capabilityRaw []byte
+		if rows.Scan(&id, &providerID, &slug, &enabled, &revision, &capabilityRevision, &capabilityRaw) != nil {
 			writeError(w, 500, "storage_error")
 			return
 		}
-		items = append(items, map[string]any{"id": id, "providerId": providerID, "modelSlug": slug, "enabled": enabled, "revision": revision})
+		capabilities := []string{}
+		if json.Unmarshal(capabilityRaw, &capabilities) != nil {
+			writeError(w, 500, "storage_error")
+			return
+		}
+		items = append(items, map[string]any{"id": id, "providerId": providerID, "modelSlug": slug, "enabled": enabled, "capabilities": capabilities, "revision": revision, "capabilityRevision": capabilityRevision})
 	}
 	if rows.Err() != nil {
 		writeError(w, 500, "storage_error")

@@ -129,6 +129,7 @@
         <div><label for="model-provider">Provider ID</label><input id="model-provider" value="chatgpt" autocomplete="off"></div>
       </div>
       <label for="model-slug">Provider model slug</label><input id="model-slug" autocomplete="off">
+      <label for="model-capabilities">Declared capabilities (comma-separated; coding, planning, review, tool-use, structured-output, vision, long-context)</label><input id="model-capabilities" autocomplete="off" placeholder="coding, tool-use, structured-output">
       <label><input id="model-enabled" type="checkbox" checked style="width:auto"> Enabled</label>
       <button id="create-model" type="button">Add model</button>
       <button id="update-model" type="button">Update model</button>
@@ -159,6 +160,9 @@
       <div id="bot-audit" class="status">No bot actions loaded.</div>
       <p class="hint">The bot API key is displayed once after creation or rotation. The Forgejo bot-user token is never returned.</p>
       <pre id="bot-once" class="hidden"></pre>
+      <h2>Open task and spec issues</h2>
+      <p class="hint">Capability mismatches and protected-path stops remain open until an authorized human resolves them.</p>
+      <div id="issue-list" class="status">Not loaded.</div>
     </section>
 
     <section>

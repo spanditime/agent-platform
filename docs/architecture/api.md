@@ -20,7 +20,8 @@ Implemented routes:
 - `POST /v1/projects/{id}/tasks`; `GET /v1/tasks/{id}`
 - `POST /v1/approvals`; `GET /v1/approvals?jobId=...`
 - `POST /v1/workers`; `POST /v1/workers/{id}/register`; `GET /v1/workers/{id}/state`; `POST /v1/workers/{id}/claim`
-- `POST /v1/providers`; `GET /v1/providers`; `PUT /v1/providers/{id}`; `POST /v1/models`; `GET /v1/models`; `PUT /v1/models/{id}`
+- `POST /v1/providers`; `GET /v1/providers`; `PUT /v1/providers/{id}`; `POST /v1/models`; `GET /v1/models`; `PUT /v1/models/{id}` with capabilities and capability revisions
+- `GET /v1/issues`; `GET /v1/issues/{id}`; `POST /v1/issues/{id}/resolve`
 - `PUT /v1/projects/{id}/models/{kind}`; `GET /v1/projects/{id}/models`
 - `POST /v1/attempts/{id}/heartbeat`; `POST /v1/attempts/{id}/complete`
 - `GET /v1/jobs/{id}`; `POST /v1/jobs/{id}/publish`; `POST /v1/jobs/{id}/reconcile`
@@ -28,12 +29,15 @@ Implemented routes:
 
 For Forgejo HTTP repositories, a runnable claim also carries `gitURL`, a separate 64-character `gitToken`, and the configured service user's commit name and email. `gitURL` is a loopback control-plane `/v1/git/{attempt}/{owner}/{repo}.git` URL without embedded credentials. Git smart HTTP requests require the attempt grant and the enrolled worker credential in `X-Agent-Worker`; the control plane checks the active lease, repository and `ap-<jobId>` push ref before forwarding with its private Forgejo service-user token. Wrong worker, wrong repository, expired lease and protected-branch push are rejected before forwarding. Worker Git config and remote URLs contain no long-lived Forgejo credential. The repository-scoped token is loaded from `AP_FORGEJO_AUTHORIZATION_FILE`, a private regular file, for the joined fixture. Rotating or revoking the Forgejo token blocks new Git grants and publication until the private file is replaced and the control plane restarts; active attempts then fail closed. The [M1 operator walkthrough](../knowledge/m1-operator-walkthrough.md) contains the verified request sequence.
 
+The control plane stores fixed-vocabulary model capabilities (`contracts/model` metadata on `POST/PUT/GET /v1/models`) with a `capabilityRevision`; unknown capability names are rejected and omitted/empty capabilities mean capability-unknown. Project registration accepts optional `roles` and `agentPolicy` YAML/JSON snapshots from the repository; role YAML is canonical for capabilities, allowed/protected scopes and read-only status, while `agentPolicy` must configure every role with tools, named secret refs and work/sandbox policies without repeating role capability/scope fields. Both are validated atomically (role capabilities and scopes, runtime/isolation profile, role references, duplicate-field rejection) and malformed input returns `400` with `error` and actionable `detail` without creating a usable project. Claims resolve task role (task `role` or policy `workloadRoles`) and model/capability revisions transactionally, pin the role policy snapshot and explicit protected-path authorizations on the attempt, and return `409` with an `issueId` for missing policy/role/mapping, disabled models or capability mismatches; jobs with an open issue are skipped until resolved. Completion evaluates changed paths against the pinned scopes and symlink-resolved paths, marks violating attempts failed/blocked without publication, and creates idempotent spec/task issues. Issue lifecycle routes are `GET /v1/issues`, `GET /v1/issues/{id}` and `POST /v1/issues/{id}/resolve` (admin authorization; session CSRF on resolve); task, job and setup-status responses include open issues. The repository hook `scripts/check-protected-paths.sh` rejects protected-path changes independently of the worker guard.
+
 The worker supports the explicitly selected disposable fixture profile only. The project flake supplies OpenCode. n8n is absent from the control-plane runtime path.
 
 Later proposed routes:
 
 - Worker UUID/token registration, activation and wait-for-active behavior are implemented by `openspec/changes/02-worker-token-registration`; human Git review and archival remain required.
-- Task/spec issues for capability mismatches and protected-path stops; see `openspec/changes/04-project-agent-policy`.
+- Task/spec issues for capability mismatches and protected-path stops are implemented by `openspec/changes/04-project-agent-policy`; human Git review and archival remain required.
+- Project bot API keys and scoped request/push/comment grants are implemented by `openspec/changes/05-project-bot-credentials`; human Git review and archival remain required.
 - Project/environment secret definitions and short-lived test grants; see `openspec/changes/06-secret-broker`.
 - Planning, code-review and spec-review tasks; see `openspec/changes/08-planning-review-agents`.
 - Stable-branch change scanning, active-change/task/blocker projections, delivery-queue status and continuation; see `openspec/changes/06a-change-delivery-queue`.

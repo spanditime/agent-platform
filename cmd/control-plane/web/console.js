@@ -140,8 +140,13 @@ async function refresh(clearMessage = true) {
 
   try {
     const models = await api('/v1/models');
-    textList($('model-list'), models, m => `${m.id}: ${m.providerId}/${m.modelSlug} (${m.enabled ? 'enabled' : 'disabled'}, revision ${m.revision})`);
+    textList($('model-list'), models, m => `${m.id}: ${m.providerId}/${m.modelSlug} (${m.enabled ? 'enabled' : 'disabled'}, capabilities: ${(m.capabilities || []).length ? m.capabilities.join(', ') : 'unknown'}, revision ${m.revision}, capability revision ${m.capabilityRevision})`);
   } catch (error) { $('model-list').textContent = error.message; }
+
+  try {
+    const issues = await api('/v1/issues?status=open');
+    textList($('issue-list'), issues, i => `${i.id}: [${i.kind}/${i.severity}] ${i.capability || i.issueKey} task=${i.taskId || '-'} job=${i.jobId || '-'} (${i.status})`);
+  } catch (error) { $('issue-list').textContent = error.message; }
 
   try {
     const projects = await api('/v1/projects');
@@ -256,16 +261,21 @@ $('update-provider').addEventListener('click', () => action(() => api(`/v1/provi
   apiKey: $('provider-key').value.trim(),
   enabled: $('provider-enabled').checked,
 }), 'Provider updated.'));
+function modelCapabilities() {
+  return $('model-capabilities').value.split(',').map(value => value.trim()).filter(Boolean);
+}
 $('create-model').addEventListener('click', () => action(() => api('/v1/models', 'POST', {
   id: $('model-id').value.trim(),
   providerId: $('model-provider').value.trim(),
   modelSlug: $('model-slug').value.trim(),
   enabled: $('model-enabled').checked,
+  capabilities: modelCapabilities(),
 }), 'Model added.'));
 $('update-model').addEventListener('click', () => action(() => api(`/v1/models/${encodeURIComponent($('model-id').value.trim())}`, 'PUT', {
   providerId: $('model-provider').value.trim(),
   modelSlug: $('model-slug').value.trim(),
   enabled: $('model-enabled').checked,
+  capabilities: modelCapabilities(),
 }), 'Model updated.'));
 $('create-worker').addEventListener('click', () => action(async () => {
   const workerID = $('worker-id').value.trim();

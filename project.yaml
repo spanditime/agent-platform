@@ -1,4 +1,4 @@
-# Provisional managed-project manifest; no platform currently consumes or enforces it.
+# Managed-project manifest; the control plane parses role and agent policy declarations at registration.
 apiVersion: platform/v1alpha1
 kind: Project
 metadata:
