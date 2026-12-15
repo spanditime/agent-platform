@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin console · Agent Platform</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 58rem; margin: 2rem auto; padding: 0 1rem; color: #17212b; }
+    h1 { line-height: 1.2; }
+    section { border: 1px solid #cbd5df; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+    label { display: block; margin: .6rem 0 .2rem; }
+    input, select { box-sizing: border-box; width: 100%; padding: .55rem; font: inherit; }
+    button { font: inherit; padding: .45rem .8rem; margin: .6rem .4rem 0 0; cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .5; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+    .hint { color: #516173; font-size: .9rem; }
+    .hidden { display: none; }
+    #message { min-height: 1.5rem; font-weight: 600; }
+    pre, .status { white-space: pre-wrap; word-break: break-word; background: #f4f7fa; padding: .5rem; border-radius: .3rem; }
+  </style>
+  <script src="/assets/console.js" defer></script>
+</head>
+<body>
+  <h1>Agent Platform admin console</h1>
+  <p id="message" role="status" aria-live="polite"></p>
+
+  <section id="setup-panel" class="hidden">
+    <h2>First-boot administrator</h2>
+    <p class="hint">Create the first administrator. This flow is disabled after an administrator exists.</p>
+    <label for="setup-username">Username</label><input id="setup-username" autocomplete="username" spellcheck="false">
+    <label for="setup-password">Password (minimum 8 characters)</label><input id="setup-password" type="password" autocomplete="new-password">
+    <div id="setup-secret-row" class="hidden">
+      <label for="setup-secret">One-time bootstrap secret</label><input id="setup-secret" type="password" autocomplete="off" spellcheck="false">
+    </div>
+    <button id="setup-submit" type="button">Create administrator</button>
+  </section>
+
+  <section id="signin-panel" class="hidden">
+    <h2>Sign in</h2>
+    <label for="signin-username">Username</label><input id="signin-username" autocomplete="username" spellcheck="false">
+    <label for="signin-password">Password</label><input id="signin-password" type="password" autocomplete="current-password">
+    <button id="signin-submit" type="button">Sign in</button>
+  </section>
+
+  <section id="change-password-panel" class="hidden">
+    <h2>Change the generated password</h2>
+    <p class="hint">A generated startup password must be changed before other console actions.</p>
+    <label for="current-password">Current password</label><input id="current-password" type="password" autocomplete="current-password">
+    <label for="new-password">New password (minimum 8 characters)</label><input id="new-password" type="password" autocomplete="new-password">
+    <button id="change-password-submit" type="button">Change password</button>
+  </section>
+
+  <div id="console-main" class="hidden">
+    <section>
+      <h2>Session</h2>
+      <p>Signed in as <strong id="session-user"></strong> (<span id="session-mode"></span>).</p>
+      <button id="refresh" type="button">Refresh persisted state</button>
+      <button id="signout" type="button">Sign out</button>
+      <div id="reauth-area">
+        <label for="reauth-password">Recent password confirmation for sensitive changes</label>
+        <input id="reauth-password" type="password" autocomplete="current-password">
+        <button id="reauth-submit" type="button">Confirm password</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>First-run checklist</h2>
+      <p>Next eligible step: <strong id="next-step">loading…</strong></p>
+      <div id="setup-steps"></div>
+    </section>
+
+    <section>
+      <h2>Credential key</h2>
+      <p id="key-status">Not loaded.</p>
+      <button id="generate-key" type="button" disabled>Generate key on control plane</button>
+      <label for="import-key">Or import an existing base64 key</label>
+      <input id="import-key" type="password" autocomplete="off" spellcheck="false">
+      <button id="import-key-submit" type="button" disabled>Import key</button>
+    </section>
+
+    <section>
+      <h2>ChatGPT connection</h2>
+      <p id="chatgpt-status">Not loaded.</p>
+      <button id="connect-chatgpt" type="button">Sign in with ChatGPT</button>
+    </section>
+
+    <section>
+      <h2>Projects</h2>
+      <div class="row">
+        <div><label for="project-id">Project ID</label><input id="project-id" autocomplete="off"></div>
+        <div><label for="project-branch">Stable branch</label><input id="project-branch" value="main" autocomplete="off"></div>
+      </div>
+      <label for="project-repo">Repository URL</label><input id="project-repo" autocomplete="off">
+      <label for="project-credential">Credential reference</label><input id="project-credential" value="none" autocomplete="off">
+      <label for="project-revision">Exact stable source revision</label><input id="project-revision" autocomplete="off">
+      <button id="create-project" type="button">Register project</button>
+      <div id="project-list" class="status">Not loaded.</div>
+    </section>
+
+    <section>
+      <h2>Project workload mapping</h2>
+      <div class="row">
+        <div><label for="mapping-project">Project ID</label><input id="mapping-project" autocomplete="off"></div>
+        <div><label for="mapping-kind">Workload kind</label><select id="mapping-kind"><option>planning</option><option>development</option><option>bugfix</option></select></div>
+      </div>
+      <label for="mapping-model">Enabled model ID</label><input id="mapping-model" autocomplete="off">
+      <button id="save-mapping" type="button">Save mapping</button>
+      <button id="load-mappings" type="button">Load project mappings</button>
+      <div id="mapping-list" class="status">Not loaded.</div>
+    </section>
+
+    <section>
+      <h2>Providers</h2>
+      <div class="row">
+        <div><label for="provider-id">Provider ID</label><input id="provider-id" autocomplete="off"></div>
+        <div><label for="provider-url">Base URL</label><input id="provider-url" autocomplete="off" placeholder="https://api.deepseek.com"></div>
+      </div>
+      <label for="provider-key">API key</label><input id="provider-key" type="password" autocomplete="off" spellcheck="false">
+      <label><input id="provider-enabled" type="checkbox" checked style="width:auto"> Enabled</label>
+      <button id="create-provider" type="button">Connect provider</button>
+      <button id="update-provider" type="button">Update provider</button>
+      <div id="provider-list" class="status">Not loaded.</div>
+    </section>
+
+    <section>
+      <h2>Catalog models</h2>
+      <div class="row">
+        <div><label for="model-id">Platform model ID</label><input id="model-id" autocomplete="off"></div>
+        <div><label for="model-provider">Provider ID</label><input id="model-provider" value="chatgpt" autocomplete="off"></div>
+      </div>
+      <label for="model-slug">Provider model slug</label><input id="model-slug" autocomplete="off">
+      <label><input id="model-enabled" type="checkbox" checked style="width:auto"> Enabled</label>
+      <button id="create-model" type="button">Add model</button>
+      <button id="update-model" type="button">Update model</button>
+      <div id="model-list" class="status">Not loaded.</div>
+    </section>
+
+    <section>
+      <h2>Workers</h2>
+      <label for="worker-id">Worker ID</label><input id="worker-id" autocomplete="off">
+      <button id="create-worker" type="button">Create pending worker</button>
+      <button id="worker-pause" type="button">Pause</button>
+      <button id="worker-active" type="button">Activate</button>
+      <button id="worker-rotate" type="button">Rotate token</button>
+      <button id="worker-revoke" type="button">Revoke</button>
+      <div id="worker-list" class="status">Not loaded.</div>
+      <p class="hint">One-time worker credentials are shown here once after creation or rotation and are never stored by the browser.</p>
+      <pre id="worker-once" class="hidden"></pre>
+    </section>
+  </div>
+</body>
+</html>

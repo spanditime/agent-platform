@@ -16,6 +16,10 @@ type ControlPlane struct {
 	ListenAddr           string
 	DatabaseURL          string
 	AdminToken           string
+	AdminUser            string
+	AdminPassword        string
+	BootstrapSecret      string
+	BootstrapSecretFile  string
 	IntegrationToken     string
 	ForgejoURL           string
 	ForgejoAuthorization string
@@ -38,6 +42,10 @@ func LoadControlPlane() (ControlPlane, error) {
 		ListenAddr:           os.Getenv("AP_LISTEN_ADDR"),
 		DatabaseURL:          os.Getenv("AP_DATABASE_URL"),
 		AdminToken:           os.Getenv("AP_ADMIN_TOKEN"),
+		AdminUser:            os.Getenv("AP_ADMIN_USER"),
+		AdminPassword:        os.Getenv("AP_ADMIN_PASSWORD"),
+		BootstrapSecret:      os.Getenv("AP_BOOTSTRAP_SECRET"),
+		BootstrapSecretFile:  os.Getenv("AP_BOOTSTRAP_SECRET_FILE"),
 		IntegrationToken:     os.Getenv("AP_INTEGRATION_TOKEN"),
 		ForgejoURL:           os.Getenv("AP_FORGEJO_URL"),
 		ForgejoAuthorization: os.Getenv("AP_FORGEJO_AUTHORIZATION"),
@@ -56,14 +64,30 @@ func LoadControlPlane() (ControlPlane, error) {
 			return config, errors.New("AP_FORGEJO_AUTHORIZATION_FILE: private regular file required")
 		}
 		data, err := os.ReadFile(secretFile)
-		if err != nil { return config, fmt.Errorf("AP_FORGEJO_AUTHORIZATION_FILE: %w", err) }
+		if err != nil {
+			return config, fmt.Errorf("AP_FORGEJO_AUTHORIZATION_FILE: %w", err)
+		}
 		config.ForgejoAuthorization = string(bytes.TrimSpace(data))
+	}
+	if secretFile := config.BootstrapSecretFile; secretFile != "" {
+		info, err := os.Lstat(secretFile)
+		if err != nil || !filepath.IsAbs(secretFile) || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+			return config, errors.New("AP_BOOTSTRAP_SECRET_FILE: private regular file required")
+		}
+		data, err := os.ReadFile(secretFile)
+		if err != nil {
+			return config, fmt.Errorf("AP_BOOTSTRAP_SECRET_FILE: %w", err)
+		}
+		config.BootstrapSecret = string(bytes.TrimSpace(data))
 	}
 	if config.ListenAddr == "" {
 		config.ListenAddr = "127.0.0.1:8080"
 	}
 	if config.ChatGPTKeyFile == "" && os.Getenv("STATE_DIRECTORY") != "" {
 		config.ChatGPTKeyFile = os.Getenv("STATE_DIRECTORY") + "/chatgpt-credential.key"
+	}
+	if config.BootstrapSecretFile == "" && os.Getenv("STATE_DIRECTORY") != "" {
+		config.BootstrapSecretFile = os.Getenv("STATE_DIRECTORY") + "/admin-bootstrap.secret"
 	}
 	return config, config.Validate()
 }
@@ -80,11 +104,30 @@ func (c ControlPlane) Validate() error {
 	if c.DatabaseURL == "" {
 		return errors.New("AP_DATABASE_URL: required")
 	}
-	if c.AdminToken == "" {
-		return errors.New("AP_ADMIN_TOKEN: required")
+	if c.AdminUser == "" && c.AdminPassword != "" {
+		return errors.New("AP_ADMIN_PASSWORD requires AP_ADMIN_USER")
 	}
-	if c.IntegrationToken != "" && c.AdminToken == c.IntegrationToken {
-		return errors.New("API tokens must be distinct")
+	if c.BootstrapSecretFile != "" && !filepath.IsAbs(c.BootstrapSecretFile) {
+		return errors.New("AP_BOOTSTRAP_SECRET_FILE: expected an absolute path")
+	}
+	secrets := []struct{ name, value string }{
+		{"AP_ADMIN_TOKEN", c.AdminToken},
+		{"AP_ADMIN_PASSWORD", c.AdminPassword},
+		{"AP_BOOTSTRAP_SECRET", c.BootstrapSecret},
+		{"AP_INTEGRATION_TOKEN", c.IntegrationToken},
+		{"AP_FORGEJO_AUTHORIZATION", c.ForgejoAuthorization},
+		{"AP_FORGEJO_WEBHOOK_SECRET", c.ForgejoWebhookSecret},
+		{"AP_CHATGPT_CREDENTIAL_KEY", c.ChatGPTCredentialKey},
+	}
+	seen := map[string]string{}
+	for _, secret := range secrets {
+		if secret.value == "" {
+			continue
+		}
+		if previous, ok := seen[secret.value]; ok {
+			return fmt.Errorf("%s must be distinct from %s", secret.name, previous)
+		}
+		seen[secret.value] = secret.name
 	}
 	if c.ChatGPTCredentialKey != "" {
 		key, err := base64.StdEncoding.DecodeString(c.ChatGPTCredentialKey)

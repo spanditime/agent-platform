@@ -77,6 +77,10 @@ func (a *api) setChatGPTKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "import":
+		if a.credentialCollision(strings.TrimSpace(in.Key)) {
+			writeError(w, 400, "credential_purpose_collision")
+			return
+		}
 		var err error
 		key, err = base64.StdEncoding.DecodeString(strings.TrimSpace(in.Key))
 		if err != nil || len(key) != 32 {
@@ -105,16 +109,32 @@ func (a *api) setChatGPTKey(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rows, providerErr := a.db.Query(r.Context(), `SELECT id,key_ciphertext FROM api_providers`)
-	if providerErr != nil { writeError(w,500,"storage_error"); return }
+	if providerErr != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
 	defer rows.Close()
 	for rows.Next() {
-		var id string; var providerCiphertext []byte
-		if rows.Scan(&id,&providerCiphertext) != nil { writeError(w,500,"storage_error"); return }
-		if in.Action != "import" { writeError(w,409,"existing_connection_requires_key_import"); return }
+		var id string
+		var providerCiphertext []byte
+		if rows.Scan(&id, &providerCiphertext) != nil {
+			writeError(w, 500, "storage_error")
+			return
+		}
+		if in.Action != "import" {
+			writeError(w, 409, "existing_connection_requires_key_import")
+			return
+		}
 		candidate := &api{cfg: config.ControlPlane{ChatGPTCredentialKey: base64.StdEncoding.EncodeToString(key)}}
-		if _, checkErr := candidate.openAPIKey(id,providerCiphertext); checkErr != nil { writeError(w,400,"key_does_not_unlock_connection"); return }
+		if _, checkErr := candidate.openAPIKey(id, providerCiphertext); checkErr != nil {
+			writeError(w, 400, "key_does_not_unlock_connection")
+			return
+		}
 	}
-	if rows.Err() != nil { writeError(w,500,"storage_error"); return }
+	if rows.Err() != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
 	if err := writeCredentialKeyFile(a.cfg.ChatGPTKeyFile, base64.StdEncoding.EncodeToString(key)); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			writeError(w, 409, "key_already_configured")
@@ -123,6 +143,7 @@ func (a *api) setChatGPTKey(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	a.auditRequest(r, "credential_key.configure", in.Action)
 	writeJSON(w, 201, map[string]any{"configured": true, "source": "control-plane"})
 }
 

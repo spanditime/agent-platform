@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Agent Platform M1 API
   version: 0.1.0
-  description: Implemented bootstrap control-plane routes. Unknown /v1 routes return 501.
+  description: Implemented bootstrap control-plane routes. Unknown /v1 routes return 501. Administrative operations also accept the HTTP-only administrator session cookie with an X-CSRF-Token header on state-changing requests; AP_ADMIN_TOKEN is an optional legacy fixture path only.
 servers:
   - url: http://127.0.0.1:8080
 components:
@@ -10,7 +10,17 @@ components:
     adminBearer:
       type: http
       scheme: bearer
-      description: AP_ADMIN_TOKEN
+      description: Optional legacy AP_ADMIN_TOKEN fixture/transition credential
+    adminSession:
+      type: apiKey
+      in: cookie
+      name: ap_admin_session
+      description: HTTP-only administrator session cookie; state-changing requests also require X-CSRF-Token.
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Session-bound CSRF token returned by sign-in and session status
     workerBearer:
       type: http
       scheme: bearer
@@ -86,11 +96,132 @@ components:
         headCommit: {type: string, pattern: '^[0-9a-f]{40,64}$'}
         title: {type: string}
 paths:
+  /console:
+    get:
+      operationId: adminConsolePage
+      responses:
+        '200': {description: Static administrator console shell; credentials and session data are loaded through authenticated API calls}
+  /assets/console.js:
+    get:
+      operationId: adminConsoleScript
+      responses:
+        '200': {description: Console browser script; never stores credentials in browser storage}
+  /v1/bootstrap/status:
+    get:
+      operationId: firstBootStatus
+      responses:
+        '200': {description: Whether first-boot setup is required and which proof it needs, without secrets}
+  /v1/bootstrap:
+    post:
+      operationId: createFirstAdministrator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string}
+                bootstrapSecret: {type: string, description: Required for a non-loopback listener}
+      responses:
+        '201': {description: First administrator created and session cookie issued}
+        '400': {description: Invalid administrator or credential-purpose collision}
+        '403': {description: Missing or invalid bootstrap secret on a non-loopback listener}
+        '409': {description: Administrator already exists}
+  /v1/admin/sign-in:
+    post:
+      operationId: administratorSignIn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string}
+      responses:
+        '200': {description: Session cookie issued and CSRF token returned in memory}
+        '401': {description: Invalid credentials}
+  /v1/admin/session:
+    get:
+      operationId: administratorSessionStatus
+      security: [{adminBearer: []}, {adminSession: []}]
+      responses:
+        '200': {description: Authenticated identity, auth mode, CSRF token for session auth and password-change state}
+        '401': {description: Unauthorized}
+  /v1/admin/sign-out:
+    post:
+      operationId: administratorSignOut
+      security: [{adminSession: []}, {csrfHeader: []}]
+      responses:
+        '200': {description: Current session revoked and cookie cleared}
+        '403': {description: Missing CSRF proof, legacy auth or inherited password-change block}
+  /v1/admin/reauth:
+    post:
+      operationId: administratorReauthenticate
+      security: [{adminSession: []}, {csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: {type: string}
+      responses:
+        '200': {description: Recent authentication timestamp refreshed for sensitive actions}
+        '401': {description: Invalid credentials}
+        '403': {description: Missing CSRF proof or legacy auth}
+  /v1/admin/password:
+    post:
+      operationId: changeAdministratorPassword
+      security: [{adminSession: []}, {csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: {type: string}
+                newPassword: {type: string}
+      responses:
+        '200': {description: Password changed and other sessions revoked}
+        '400': {description: Invalid password or credential-purpose collision}
+        '401': {description: Current password incorrect}
+        '403': {description: Missing CSRF proof or legacy auth}
+  /v1/setup-status:
+    get:
+      operationId: setupStatus
+      security: [{adminBearer: []}, {adminSession: []}]
+      responses:
+        '200': {description: Ordered setup checklist derived from persisted configuration and storage without secrets}
+        '401': {description: Unauthorized}
+  /v1/workers:
+    get:
+      operationId: listWorkers
+      security: [{adminBearer: []}, {adminSession: []}]
+      responses:
+        '200': {description: Worker metadata without enrollment or authentication tokens}
+    post:
+      operationId: createWorker
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WorkerRegistration'}}}}
+      responses:
+        '201': {description: Pending worker and one-time enrollment token returned}
+        '400': {description: Invalid worker}
+        '401': {description: Unauthorized}
   /settings/models:
     get:
       operationId: modelSettingsPage
       responses:
-        '200': {description: Loopback-only model and provider settings page}
+        '200': {description: Loopback-only legacy model and provider settings page}
   /v1/providers:
     post:
       operationId: createAPIProvider
@@ -311,15 +442,6 @@ paths:
       responses:
         '200': {description: Approval records}
         '400': {description: jobId missing}
-        '401': {description: Unauthorized}
-  /v1/workers:
-    post:
-      operationId: createWorker
-      security: [{adminBearer: []}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WorkerRegistration'}}}}
-      responses:
-        '201': {description: Pending worker and one-time enrollment token}
-        '400': {description: Invalid worker}
         '401': {description: Unauthorized}
   /v1/workers/{id}/claim:
     parameters: [{name: id, in: path, required: true, schema: {type: string}}]
