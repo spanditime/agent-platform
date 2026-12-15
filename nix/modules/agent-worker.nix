@@ -22,7 +22,7 @@ in {
     };
     environmentFile = lib.mkOption {
       type = lib.types.path;
-      description = "Runtime environment file containing AP_WORKER_ID and the one-time AP_WORKER_ENROLLMENT_TOKEN; the enrolled credential is stored in StateDirectory.";
+      description = "Runtime environment file containing AP_WORKER_ID; the pre-issued worker token is read from the private 0600 token file in StateDirectory.";
     };
   };
 
@@ -36,7 +36,7 @@ in {
       environment = {
         AP_CONTROL_PLANE_URL = cfg.controlPlaneURL;
         AP_EXECUTION_PROFILE = cfg.executionProfile;
-        AP_WORKER_CREDENTIAL_FILE = "/var/lib/agent-platform-agent-worker/worker-token";
+        AP_WORKER_TOKEN_FILE = "/var/lib/agent-platform-agent-worker/worker-token";
       };
       serviceConfig = {
         ExecStart = lib.getExe cfg.package;

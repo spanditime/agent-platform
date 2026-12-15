@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -138,64 +139,117 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if got := call("POST", "/v1/workers", "worker", map[string]string{"id": "forged-worker"}).Code; got != 401 {
 		t.Fatalf("unauthorized worker creation status %d", got)
 	}
-	created := call("POST", "/v1/workers", "admin", map[string]string{"id": "worker-one"})
+	if got := call("POST", "/v1/workers", "admin", map[string]string{"id": "not-a-uuid"}).Code; got != 400 {
+		t.Fatalf("invalid worker UUID status %d", got)
+	}
+	created := call("POST", "/v1/workers", "admin", map[string]string{})
 	if created.Code != 201 {
-		t.Fatalf("create worker status %d", created.Code)
+		t.Fatalf("create worker status %d: %s", created.Code, created.Body.String())
 	}
 	var createdWorker struct {
-		EnrollmentToken string `json:"enrollmentToken"`
+		ID          string `json:"id"`
+		State       string `json:"state"`
+		WorkerToken string `json:"workerToken"`
 	}
 	if err = json.Unmarshal(created.Body.Bytes(), &createdWorker); err != nil {
 		t.Fatal(err)
 	}
-	if got := call("POST", "/v1/workers/enroll", "", map[string]any{"id": "worker-one", "enrollmentToken": strings.Repeat("0", 64), "capabilities": map[string]string{"runtime": "opencode", "profile": "disposable-fixture", "environment": "nix-flake"}}).Code; got != 401 {
-		t.Fatalf("invalid enrollment credential status %d", got)
+	workerOne := createdWorker.ID
+	if !workerUUID.MatchString(workerOne) || createdWorker.State != "pending" || len(createdWorker.WorkerToken) != 64 {
+		t.Fatalf("invalid created worker response: %s", created.Body.String())
 	}
-	if got := call("POST", "/v1/workers/enroll", "", map[string]any{"id": "worker-one", "enrollmentToken": createdWorker.EnrollmentToken, "capabilities": map[string]string{"runtime": "unknown", "profile": "disposable-fixture", "environment": "nix-flake"}}).Code; got != 400 {
-		t.Fatalf("unsupported enrollment capability status %d", got)
+	if got := call("POST", "/v1/workers", "admin", map[string]string{"id": workerOne}).Code; got != 409 {
+		t.Fatalf("duplicate worker UUID status %d", got)
 	}
-	if got := call("POST", "/v1/workers/worker-one/claim", createdWorker.EnrollmentToken, nil).Code; got != 401 {
-		t.Fatalf("enrollment credential authenticated as worker: %d", got)
+	workerToken := createdWorker.WorkerToken
+	registerBody := func(capabilities any) map[string]any {
+		return map[string]any{"capabilities": capabilities}
 	}
-	enrolled := call("POST", "/v1/workers/enroll", "", map[string]any{"id": "worker-one", "enrollmentToken": createdWorker.EnrollmentToken, "capabilities": map[string]string{"runtime": "opencode", "profile": "disposable-fixture", "environment": "nix-flake"}})
-	if enrolled.Code != 200 {
-		t.Fatalf("enroll worker status %d: %s", enrolled.Code, enrolled.Body.String())
+	validCapabilities := map[string]string{"runtime": "opencode", "profile": "disposable-fixture", "environment": "nix-flake"}
+	if got := call("POST", "/v1/workers/"+workerOne+"/register", strings.Repeat("0", 64), registerBody(validCapabilities)).Code; got != 401 {
+		t.Fatalf("invalid worker token registration status %d", got)
 	}
-	var enrolledWorker struct {
-		WorkerToken string `json:"workerToken"`
+	if got := call("POST", "/v1/workers/"+workerOne+"/register", workerToken, registerBody(map[string]string{"runtime": "unknown", "profile": "disposable-fixture", "environment": "nix-flake"})).Code; got != 400 {
+		t.Fatalf("unsupported capability status %d", got)
 	}
-	if err = json.Unmarshal(enrolled.Body.Bytes(), &enrolledWorker); err != nil {
-		t.Fatal(err)
+	if got := call("POST", "/v1/workers/"+workerOne+"/register", workerToken, map[string]any{"capabilities": map[string]any{"runtime": "opencode", "profile": "disposable-fixture", "environment": "nix-flake", "extra": true}}).Code; got != 400 {
+		t.Fatalf("malformed capability status %d", got)
 	}
-	workerToken := enrolledWorker.WorkerToken
-	if got := call("POST", "/v1/workers/enroll", "", map[string]any{"id": "worker-one", "enrollmentToken": createdWorker.EnrollmentToken, "capabilities": map[string]string{"runtime": "opencode", "profile": "disposable-fixture", "environment": "nix-flake"}}).Code; got != 401 {
-		t.Fatalf("enrollment replay status %d", got)
+	registered := call("POST", "/v1/workers/"+workerOne+"/register", workerToken, registerBody(validCapabilities))
+	if registered.Code != 200 || !strings.Contains(registered.Body.String(), `"state":"pending"`) {
+		t.Fatalf("pending registration status %d: %s", registered.Code, registered.Body.String())
 	}
-	if got := call("POST", "/v1/workers/worker-two/claim", workerToken, nil).Code; got != 403 {
+	repeated := call("POST", "/v1/workers/"+workerOne+"/register", workerToken, registerBody(validCapabilities))
+	if repeated.Code != 200 || !strings.Contains(repeated.Body.String(), `"state":"pending"`) {
+		t.Fatalf("idempotent registration status %d: %s", repeated.Code, repeated.Body.String())
+	}
+	if got := call("GET", "/v1/workers/"+workerOne+"/state", workerToken, nil).Code; got != 200 {
+		t.Fatalf("pending state status %d", got)
+	}
+	if got := call("POST", "/v1/workers/"+workerOne+"/claim", workerToken, nil).Code; got != 409 {
+		t.Fatalf("pending worker claim status %d", got)
+	}
+	var pendingAttempts int
+	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM attempts WHERE worker_id=$1`, workerOne).Scan(&pendingAttempts); err != nil || pendingAttempts != 0 {
+		t.Fatalf("pending worker created attempt: count=%d err=%v", pendingAttempts, err)
+	}
+	if got := call("POST", "/v1/workers/22222222-2222-4222-8222-222222222222/register", workerToken, registerBody(validCapabilities)).Code; got != 403 {
+		t.Fatalf("wrong worker UUID registration status %d", got)
+	}
+	if got := call("POST", "/v1/workers/"+workerOne+"/active", "admin", nil).Code; got != 200 {
+		t.Fatalf("activate pending worker status %d", got)
+	}
+	if got := call("POST", "/v1/workers/"+workerOne+"/register", workerToken, registerBody(validCapabilities)).Code; got != 200 {
+		t.Fatalf("active registration status %d", got)
+	}
+	if got := call("POST", "/v1/workers/"+workerOne+"/register", workerToken, registerBody(map[string]string{"runtime": "unknown", "profile": "disposable-fixture", "environment": "nix-flake"})).Code; got != 400 {
+		t.Fatalf("unsupported active capability status %d", got)
+	}
+	workerDetail := call("GET", "/v1/workers/"+workerOne, "admin", nil)
+	if workerDetail.Code != 200 || !strings.Contains(workerDetail.Body.String(), `"runtime":"opencode"`) || strings.Contains(workerDetail.Body.String(), workerToken) || strings.Contains(workerDetail.Body.String(), "token_hash") {
+		t.Fatalf("unsafe worker detail: %d %s", workerDetail.Code, workerDetail.Body.String())
+	}
+	var storedHash []byte
+	if err := db.QueryRow(context.Background(), `SELECT token_hash FROM workers WHERE id=$1`, workerOne).Scan(&storedHash); err != nil || len(storedHash) == 0 || string(storedHash) == workerToken {
+		t.Fatalf("worker token hash missing or stored plaintext: len=%d err=%v", len(storedHash), err)
+	}
+	var auditText string
+	if err := db.QueryRow(context.Background(), `SELECT coalesce(string_agg(actor||'|'||action||'|'||coalesce(target,''), ''), '') FROM admin_audit`).Scan(&auditText); err != nil || strings.Contains(auditText, workerToken) {
+		t.Fatalf("worker token leaked into audit trail: %v", err)
+	}
+	workerList := call("GET", "/v1/workers", "admin", nil)
+	workerHashHex := fmt.Sprintf("%x", storedHash)
+	if workerList.Code != 200 || strings.Contains(workerList.Body.String(), workerToken) || strings.Contains(workerList.Body.String(), workerHashHex) || strings.Contains(workerList.Body.String(), "token_hash") {
+		t.Fatalf("unsafe worker list: %d %s", workerList.Code, workerList.Body.String())
+	}
+	if got := call("POST", "/v1/workers/"+workerOne+"/active", "worker", nil).Code; got != 401 {
+		t.Fatalf("unauthorized worker activation status %d", got)
+	}
+	if got := call("POST", "/v1/workers/22222222-2222-4222-8222-222222222222/claim", workerToken, nil).Code; got != 403 {
 		t.Fatalf("cross-worker claim status %d", got)
 	}
-	if got := call("POST", "/v1/workers/worker-one/claim", "worker", nil).Code; got != 401 {
+	if got := call("POST", "/v1/workers/"+workerOne+"/claim", "worker", nil).Code; got != 401 {
 		t.Fatalf("legacy shared token claim status %d", got)
 	}
-	if got := call("POST", "/v1/workers/worker-one/paused", "admin", nil).Code; got != 200 {
+	if got := call("POST", "/v1/workers/"+workerOne+"/paused", "admin", nil).Code; got != 200 {
 		t.Fatalf("pause status %d", got)
 	}
-	if got := call("POST", "/v1/workers/worker-one/claim", workerToken, nil).Code; got != 404 {
+	if got := call("POST", "/v1/workers/"+workerOne+"/claim", workerToken, nil).Code; got != 409 {
 		t.Fatalf("paused claim status %d", got)
 	}
-	if got := call("POST", "/v1/workers/worker-one/active", "admin", nil).Code; got != 200 {
+	if got := call("POST", "/v1/workers/"+workerOne+"/active", "admin", nil).Code; got != 200 {
 		t.Fatalf("resume status %d", got)
 	}
 	if _, err := db.Exec(context.Background(), `UPDATE chatgpt_connections SET connected=false WHERE id='default'`); err != nil {
 		t.Fatal(err)
 	}
-	if got := call("POST", "/v1/workers/worker-one/claim", workerToken, nil).Code; got != 409 {
+	if got := call("POST", "/v1/workers/"+workerOne+"/claim", workerToken, nil).Code; got != 409 {
 		t.Fatalf("unconnected provider claim status %d", got)
 	}
 	if _, err := db.Exec(context.Background(), `UPDATE chatgpt_connections SET connected=true WHERE id='default'`); err != nil {
 		t.Fatal(err)
 	}
-	resp = call("POST", "/v1/workers/worker-one/claim", workerToken, nil)
+	resp = call("POST", "/v1/workers/"+workerOne+"/claim", workerToken, nil)
 	if resp.Code != 200 {
 		t.Fatalf("claim status %d: %s", resp.Code, resp.Body.String())
 	}
@@ -244,25 +298,24 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if err := db.QueryRow(context.Background(), `SELECT mapping_revision FROM attempts WHERE id=$1`, claim.AttemptID).Scan(&mappingRevision); err != nil || mappingRevision != 2 {
 		t.Fatalf("claim did not pin updated mapping revision: %d %v", mappingRevision, err)
 	}
-	otherCreated := call("POST", "/v1/workers", "admin", map[string]string{"id": "worker-two"})
+	otherCreated := call("POST", "/v1/workers", "admin", map[string]string{})
 	if otherCreated.Code != 201 {
 		t.Fatalf("second worker creation status %d", otherCreated.Code)
 	}
-	var otherEnrollment struct {
-		EnrollmentToken string `json:"enrollmentToken"`
-	}
-	if err := json.Unmarshal(otherCreated.Body.Bytes(), &otherEnrollment); err != nil {
-		t.Fatal(err)
-	}
-	otherEnrolled := call("POST", "/v1/workers/enroll", "", map[string]any{"id": "worker-two", "enrollmentToken": otherEnrollment.EnrollmentToken, "capabilities": map[string]string{"runtime": "opencode", "profile": "disposable-fixture", "environment": "nix-flake"}})
-	if otherEnrolled.Code != 200 {
-		t.Fatalf("second worker enrollment status %d", otherEnrolled.Code)
-	}
 	var otherWorker struct {
+		ID          string `json:"id"`
 		WorkerToken string `json:"workerToken"`
 	}
-	if err := json.Unmarshal(otherEnrolled.Body.Bytes(), &otherWorker); err != nil {
+	if err := json.Unmarshal(otherCreated.Body.Bytes(), &otherWorker); err != nil {
 		t.Fatal(err)
+	}
+	workerTwo := otherWorker.ID
+	otherRegistered := call("POST", "/v1/workers/"+workerTwo+"/register", otherWorker.WorkerToken, registerBody(validCapabilities))
+	if otherRegistered.Code != 200 {
+		t.Fatalf("second worker registration status %d: %s", otherRegistered.Code, otherRegistered.Body.String())
+	}
+	if got := call("POST", "/v1/workers/"+workerTwo+"/active", "admin", nil).Code; got != 200 {
+		t.Fatalf("second worker activation status %d", got)
 	}
 	if got := call("POST", "/v1/attempts/"+claim.AttemptID+"/heartbeat", otherWorker.WorkerToken, leaseInput{FencingToken: claim.FencingToken}).Code; got != 409 {
 		t.Fatalf("cross-worker heartbeat status %d", got)
@@ -279,7 +332,7 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if got := call("POST", "/v1/inference/"+claim.AttemptID+"/responses", "invalid", map[string]any{"input": "test"}); got.Code != 401 {
 		t.Fatalf("invalid inference token status %d", got.Code)
 	}
-	if got := call("POST", "/v1/workers/worker-one/claim", workerToken, nil).Code; got != 204 {
+	if got := call("POST", "/v1/workers/"+workerOne+"/claim", workerToken, nil).Code; got != 204 {
 		t.Fatalf("duplicate claim status %d", got)
 	}
 	if got := call("POST", "/v1/attempts/"+claim.AttemptID+"/complete", workerToken, completeInput{FencingToken: claim.FencingToken + 1, Result: json.RawMessage(`{}`)}).Code; got != 409 {
@@ -302,7 +355,7 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if got := call("POST", "/v1/attempts/"+claim.AttemptID+"/complete", workerToken, completeInput{FencingToken: claim.FencingToken, Result: json.RawMessage(`{}`)}).Code; got != 409 {
 		t.Fatalf("expired completion status %d", got)
 	}
-	if got := call("POST", "/v1/workers/worker-one/claim", workerToken, nil).Code; got != 204 {
+	if got := call("POST", "/v1/workers/"+workerOne+"/claim", workerToken, nil).Code; got != 204 {
 		t.Fatalf("reconciliation claim status %d", got)
 	}
 	var state string
@@ -328,7 +381,7 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if got := call("POST", "/v1/projects/fixture/tasks", "admin", taskInput{ID: "bootstrap-two", Revision: 1, SourceCommit: sha, Bootstrap: true, Definition: second}); got.Code != 201 {
 		t.Fatalf("second task status %d: %s", got.Code, got.Body.String())
 	}
-	resp = call("POST", "/v1/workers/worker-one/claim", workerToken, nil)
+	resp = call("POST", "/v1/workers/"+workerOne+"/claim", workerToken, nil)
 	if resp.Code != 200 {
 		t.Fatalf("second claim status %d: %s", resp.Code, resp.Body.String())
 	}
@@ -362,19 +415,25 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			results[i] = call("POST", "/v1/workers/worker-one/claim", workerToken, nil).Code
+			results[i] = call("POST", "/v1/workers/"+workerOne+"/claim", workerToken, nil).Code
 		}(i)
 	}
 	wg.Wait()
 	if !((results[0] == 200 && results[1] == 204) || (results[0] == 204 && results[1] == 200)) {
 		t.Fatalf("concurrent claims %v", results)
 	}
-	rotated := call("POST", "/v1/workers/worker-one/rotate", "admin", nil)
+	rotated := call("POST", "/v1/workers/"+workerOne+"/rotate", "admin", nil)
 	if rotated.Code != 200 {
 		t.Fatalf("rotate status %d", rotated.Code)
 	}
-	if got := call("POST", "/v1/workers/worker-one/claim", workerToken, nil).Code; got != 401 {
+	if got := call("POST", "/v1/workers/"+workerOne+"/claim", workerToken, nil).Code; got != 401 {
 		t.Fatalf("old worker token status %d", got)
+	}
+	if got := call("POST", "/v1/workers/"+workerOne+"/register", workerToken, registerBody(validCapabilities)).Code; got != 401 {
+		t.Fatalf("old worker token registration status %d", got)
+	}
+	if got := call("GET", "/v1/workers/"+workerOne+"/state", workerToken, nil).Code; got != 401 {
+		t.Fatalf("old worker token state status %d", got)
 	}
 	var replacement struct {
 		WorkerToken string `json:"workerToken"`
@@ -382,11 +441,17 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if err := json.Unmarshal(rotated.Body.Bytes(), &replacement); err != nil {
 		t.Fatal(err)
 	}
-	if got := call("POST", "/v1/workers/worker-one/revoked", "admin", nil).Code; got != 200 {
+	if got := call("POST", "/v1/workers/"+workerOne+"/revoked", "admin", nil).Code; got != 200 {
 		t.Fatalf("revoke status %d", got)
 	}
-	if got := call("POST", "/v1/workers/worker-one/claim", replacement.WorkerToken, nil).Code; got != 401 {
+	if got := call("POST", "/v1/workers/"+workerOne+"/claim", replacement.WorkerToken, nil).Code; got != 401 {
 		t.Fatalf("revoked token status %d", got)
+	}
+	if got := call("POST", "/v1/workers/"+workerOne+"/register", replacement.WorkerToken, registerBody(validCapabilities)).Code; got != 401 {
+		t.Fatalf("revoked token registration status %d", got)
+	}
+	if got := call("GET", "/v1/workers/"+workerOne+"/state", replacement.WorkerToken, nil).Code; got != 401 {
+		t.Fatalf("revoked token state status %d", got)
 	}
 	var activeAttempt, activeJob string
 	if err := db.QueryRow(context.Background(), `SELECT attempt_id,job_id FROM leases LIMIT 1`).Scan(&activeAttempt, &activeJob); err != nil {
@@ -398,7 +463,7 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if _, err := db.Exec(context.Background(), `UPDATE leases SET expires_at=now()-interval '1 second' WHERE attempt_id=$1`, activeAttempt); err != nil {
 		t.Fatal(err)
 	}
-	if got := call("POST", "/v1/workers/worker-two/claim", otherWorker.WorkerToken, nil).Code; got != 204 {
+	if got := call("POST", "/v1/workers/"+workerTwo+"/claim", otherWorker.WorkerToken, nil).Code; got != 204 {
 		t.Fatalf("post-revocation reconciliation claim status %d", got)
 	}
 	if err := db.QueryRow(context.Background(), `SELECT execution_state FROM jobs WHERE id=$1`, activeJob).Scan(&state); err != nil || state != "stale" {
@@ -408,7 +473,7 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if got := call("POST", "/v1/projects/second-project/tasks", "admin", taskInput{ID: "unmapped-task", Revision: 1, SourceCommit: sha, Bootstrap: true, Definition: unmapped}); got.Code != 201 {
 		t.Fatalf("unmapped task status %d: %s", got.Code, got.Body.String())
 	}
-	if got := call("POST", "/v1/workers/worker-two/claim", otherWorker.WorkerToken, nil).Code; got != 409 {
+	if got := call("POST", "/v1/workers/"+workerTwo+"/claim", otherWorker.WorkerToken, nil).Code; got != 409 {
 		t.Fatalf("missing mapping claim status %d", got)
 	}
 	if got := call("PUT", "/v1/projects/second-project/models/planning", "admin", map[string]string{"modelId": "second-model"}).Code; got != 400 {
@@ -423,7 +488,7 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if got := call("PUT", "/v1/models/second-model", "admin", map[string]any{"modelSlug": "gpt-updated", "enabled": false}).Code; got != 200 {
 		t.Fatalf("model disable status %d", got)
 	}
-	if got := call("POST", "/v1/workers/worker-two/claim", otherWorker.WorkerToken, nil).Code; got != 409 {
+	if got := call("POST", "/v1/workers/"+workerTwo+"/claim", otherWorker.WorkerToken, nil).Code; got != 409 {
 		t.Fatalf("disabled model claim status %d", got)
 	}
 	var attempts int

@@ -91,27 +91,25 @@ func TestPostgresAPIProviderRouting(t *testing.T) {
 	if got := call("POST", "/v1/projects/deepseek-project/tasks", "admin", taskInput{ID: "fix-one", Revision: 1, SourceCommit: sha, Bootstrap: true, Definition: definition}); got.Code != 201 {
 		t.Fatalf("task status %d: %s", got.Code, got.Body.String())
 	}
-	created := call("POST", "/v1/workers", "admin", map[string]string{"id": "deepseek-worker"})
+	created := call("POST", "/v1/workers", "admin", map[string]string{})
 	if created.Code != 201 {
 		t.Fatalf("worker status %d", created.Code)
 	}
-	var enrollment struct {
-		EnrollmentToken string `json:"enrollmentToken"`
-	}
-	if err := json.Unmarshal(created.Body.Bytes(), &enrollment); err != nil {
-		t.Fatal(err)
-	}
-	enrolled := call("POST", "/v1/workers/enroll", "", map[string]any{"id": "deepseek-worker", "enrollmentToken": enrollment.EnrollmentToken, "capabilities": map[string]string{"runtime": "opencode", "environment": "nix-flake", "profile": "disposable-fixture"}})
-	if enrolled.Code != 200 {
-		t.Fatalf("enroll status %d: %s", enrolled.Code, enrolled.Body.String())
-	}
 	var worker struct {
+		ID          string `json:"id"`
 		WorkerToken string `json:"workerToken"`
 	}
-	if err := json.Unmarshal(enrolled.Body.Bytes(), &worker); err != nil {
+	if err := json.Unmarshal(created.Body.Bytes(), &worker); err != nil {
 		t.Fatal(err)
 	}
-	claimed := call("POST", "/v1/workers/deepseek-worker/claim", worker.WorkerToken, nil)
+	registered := call("POST", "/v1/workers/"+worker.ID+"/register", worker.WorkerToken, map[string]any{"capabilities": map[string]string{"runtime": "opencode", "environment": "nix-flake", "profile": "disposable-fixture"}})
+	if registered.Code != 200 {
+		t.Fatalf("register status %d: %s", registered.Code, registered.Body.String())
+	}
+	if got := call("POST", "/v1/workers/"+worker.ID+"/active", "admin", nil).Code; got != 200 {
+		t.Fatalf("activate status %d", got)
+	}
+	claimed := call("POST", "/v1/workers/"+worker.ID+"/claim", worker.WorkerToken, nil)
 	if claimed.Code != 200 || strings.Contains(claimed.Body.String(), "deepseek-fixture-key") {
 		t.Fatalf("claim status %d: %s", claimed.Code, claimed.Body.String())
 	}

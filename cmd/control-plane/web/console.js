@@ -150,7 +150,7 @@ async function refresh(clearMessage = true) {
 
   try {
     const workers = await api('/v1/workers');
-    textList($('worker-list'), workers, w => `${w.id}: ${w.state} (${w.capabilities ? JSON.stringify(w.capabilities) : 'no capabilities'})`);
+    textList($('worker-list'), workers, w => `${w.id}: ${w.state} (${w.capabilities ? JSON.stringify(w.capabilities) : 'no capabilities'}${w.lastSeenAt ? ', last seen ' + w.lastSeenAt : ''})`);
   } catch (error) { $('worker-list').textContent = error.message; }
 }
 
@@ -263,10 +263,12 @@ $('update-model').addEventListener('click', () => action(() => api(`/v1/models/$
   enabled: $('model-enabled').checked,
 }), 'Model updated.'));
 $('create-worker').addEventListener('click', () => action(async () => {
-  const data = await api('/v1/workers', 'POST', { id: $('worker-id').value.trim() });
-  $('worker-once').textContent = JSON.stringify({ id: data.id, enrollmentToken: data.enrollmentToken });
+  const workerID = $('worker-id').value.trim();
+  const data = await api('/v1/workers', 'POST', workerID ? { id: workerID } : {});
+  $('worker-id').value = data.id;
+  $('worker-once').textContent = JSON.stringify({ id: data.id, workerToken: data.workerToken });
   show('worker-once', true);
-}, 'Pending worker created.'));
+}, 'Pending worker created; write the one-time token to the worker token file.'));
 for (const [id, state] of [['worker-pause', 'paused'], ['worker-active', 'active']]) {
   $(id).addEventListener('click', () => action(() => api(`/v1/workers/${encodeURIComponent($('worker-id').value.trim())}/${state}`, 'POST', {}), `Worker ${state}.`));
 }

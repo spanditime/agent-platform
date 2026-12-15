@@ -73,12 +73,16 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	var registered string
-	if err = tx.QueryRow(r.Context(), `SELECT id FROM workers WHERE id=$1 AND state='active' FOR UPDATE`, workerID).Scan(&registered); errors.Is(err, pgx.ErrNoRows) {
+	var registered, workerState string
+	if err = tx.QueryRow(r.Context(), `SELECT id,state FROM workers WHERE id=$1 FOR UPDATE`, workerID).Scan(&registered, &workerState); errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 404, "worker_not_found")
 		return
 	} else if err != nil {
 		writeError(w, 500, "storage_error")
+		return
+	}
+	if workerState != "active" {
+		writeError(w, 409, "worker_not_active")
 		return
 	}
 	var jobID, taskID, baseline, repositoryURL string

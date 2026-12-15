@@ -24,7 +24,7 @@ components:
     workerBearer:
       type: http
       scheme: bearer
-      description: Per-worker token returned once by enrollment
+      description: Pre-issued per-worker token returned once at worker creation or rotation
     inferenceBearer:
       type: http
       scheme: bearer
@@ -73,9 +73,19 @@ components:
         evidence: {type: object}
     WorkerRegistration:
       type: object
-      required: [id]
       properties:
-        id: {type: string}
+        id:
+          type: string
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          description: Optional stable worker UUID; generated when omitted.
+    WorkerCapabilities:
+      type: object
+      required: [runtime, profile, environment]
+      additionalProperties: false
+      properties:
+        runtime: {const: opencode}
+        profile: {const: disposable-fixture}
+        environment: {const: nix-flake}
     LeaseToken:
       type: object
       required: [fencingToken]
@@ -208,15 +218,17 @@ paths:
       operationId: listWorkers
       security: [{adminBearer: []}, {adminSession: []}]
       responses:
-        '200': {description: Worker metadata without enrollment or authentication tokens}
+        '200': {description: Worker metadata with UUID, state, capabilities and timestamps but no token material}
     post:
       operationId: createWorker
       security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WorkerRegistration'}}}}
       responses:
-        '201': {description: Pending worker and one-time enrollment token returned}
-        '400': {description: Invalid worker}
+        '201': {description: Pending worker UUID, state and one-time workerToken returned; only the token hash is stored}
+        '400': {description: Invalid worker UUID}
         '401': {description: Unauthorized}
+        '403': {description: Missing CSRF proof or stale re-authentication}
+        '409': {description: Worker UUID already exists}
   /settings/models:
     get:
       operationId: modelSettingsPage
@@ -325,35 +337,62 @@ paths:
       security: [{adminBearer: []}]
       responses:
         '200': {description: Mapping updated and revision incremented}
-  /v1/workers/enroll:
-    post:
-      operationId: enrollWorker
-      responses:
-        '200': {description: Per-worker token returned once}
-        '401': {description: Invalid or consumed enrollment token}
   /v1/workers/{id}:
     parameters: [{name: id, in: path, required: true, schema: {type: string}}]
     get:
       operationId: getWorker
-      security: [{adminBearer: []}]
+      security: [{adminBearer: []}, {adminSession: []}]
       responses:
-        '200': {description: Worker state and capabilities}
+        '200': {description: Worker UUID, state, capabilities and last-seen/creation/activation timestamps without token material}
+  /v1/workers/{id}/register:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: registerWorker
+      security: [{workerBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [capabilities]
+              properties:
+                capabilities: {$ref: '#/components/schemas/WorkerCapabilities'}
+      responses:
+        '200': {description: Validated capabilities recorded idempotently and current administratively controlled worker state returned}
+        '400': {description: Malformed or unsupported capabilities; worker record unchanged}
+        '401': {description: Invalid, rotated or revoked worker token}
+        '403': {description: Token belongs to a different worker UUID}
+  /v1/workers/{id}/state:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: getWorkerState
+      security: [{workerBearer: []}]
+      responses:
+        '200': {description: Current worker state and capabilities for polling while pending or paused}
+        '401': {description: Invalid, rotated or revoked worker token}
+        '403': {description: Token belongs to a different worker UUID}
   /v1/workers/{id}/{state}:
     parameters:
       - {name: id, in: path, required: true, schema: {type: string}}
       - {name: state, in: path, required: true, schema: {type: string, enum: [active, paused, revoked]}}
     post:
       operationId: setWorkerState
-      security: [{adminBearer: []}]
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
       responses:
-        '200': {description: Worker state changed}
+        '200': {description: Worker state changed; pending activates explicitly, revoked clears token material}
+        '403': {description: Missing CSRF proof or stale re-authentication for revocation}
+        '404': {description: Worker missing}
+        '409': {description: Invalid state transition}
   /v1/workers/{id}/rotate:
     parameters: [{name: id, in: path, required: true, schema: {type: string}}]
     post:
       operationId: rotateWorkerToken
-      security: [{adminBearer: []}]
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
       responses:
-        '200': {description: Replacement token returned once}
+        '200': {description: Replacement workerToken returned once; old token invalidated}
+        '403': {description: Missing CSRF proof or stale re-authentication}
+        '404': {description: Worker missing or revoked}
   /v1/inference/{id}/responses:
     parameters: [{name: id, in: path, required: true, schema: {type: string}}]
     post:
@@ -451,9 +490,10 @@ paths:
       responses:
         '200': {description: Fenced claim with immutable task, pinned model, baseline, attempt-scoped inference grant and optional loopback Git grant for Forgejo repositories}
         '204': {description: No eligible job}
-        '401': {description: Unauthorized}
+        '401': {description: Invalid, rotated or revoked worker token}
+        '403': {description: Token belongs to a different worker UUID}
         '404': {description: Worker missing}
-        '409': {description: Model, provider or Git credential configuration unavailable}
+        '409': {description: Worker is pending/paused, or model, provider or Git credential configuration is unavailable}
   /v1/git/{id}/{path}:
     parameters:
       - {name: id, in: path, required: true, schema: {type: string}, description: Active attempt ID}

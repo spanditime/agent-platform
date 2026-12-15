@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -8,7 +9,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,6 +20,8 @@ import (
 )
 
 type workerContextKey struct{}
+
+var workerUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func workerToken() (string, []byte, error) {
 	b := make([]byte, 32)
@@ -27,11 +33,62 @@ func workerToken() (string, []byte, error) {
 	return value, hash[:], nil
 }
 
+func newWorkerUUID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
+
+type workerCapabilities struct {
+	Runtime     string `json:"runtime"`
+	Profile     string `json:"profile"`
+	Environment string `json:"environment"`
+}
+
+func parseWorkerCapabilities(raw json.RawMessage) ([]byte, string) {
+	if len(raw) == 0 || !json.Valid(raw) {
+		return nil, "invalid_capabilities"
+	}
+	var capabilities workerCapabilities
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&capabilities); err != nil {
+		return nil, "invalid_capabilities"
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return nil, "invalid_capabilities"
+	}
+	if capabilities.Runtime != "opencode" || capabilities.Profile != "disposable-fixture" || capabilities.Environment != "nix-flake" {
+		return nil, "unsupported_capabilities"
+	}
+	normalized, err := json.Marshal(capabilities)
+	if err != nil {
+		return nil, "invalid_capabilities"
+	}
+	return normalized, ""
+}
+
 func (a *api) createWorker(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ID string `json:"id"`
 	}
-	if readJSON(w, r, &in) != nil || !identifier.MatchString(in.ID) {
+	if readJSON(w, r, &in) != nil {
+		writeError(w, 400, "invalid_worker")
+		return
+	}
+	id := in.ID
+	if id == "" {
+		var err error
+		if id, err = newWorkerUUID(); err != nil {
+			writeError(w, 500, "id_error")
+			return
+		}
+	} else if !workerUUID.MatchString(id) {
 		writeError(w, 400, "invalid_worker")
 		return
 	}
@@ -40,7 +97,7 @@ func (a *api) createWorker(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "token_error")
 		return
 	}
-	_, err = a.db.Exec(r.Context(), `INSERT INTO workers(id,capabilities,state,enrollment_hash) VALUES($1,'{}','pending',$2)`, in.ID, hash)
+	_, err = a.db.Exec(r.Context(), `INSERT INTO workers(id,capabilities,state,token_hash) VALUES($1,'{}','pending',$2)`, id, hash)
 	if conflict(err) {
 		writeError(w, 409, "worker_exists")
 		return
@@ -49,45 +106,65 @@ func (a *api) createWorker(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	a.auditRequest(r, "worker.create", in.ID)
-	writeJSON(w, 201, map[string]string{"id": in.ID, "enrollmentToken": token})
+	a.auditRequest(r, "worker.create", id)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 201, map[string]any{"id": id, "state": "pending", "capabilities": json.RawMessage(`{}`), "workerToken": token})
 }
 
-func (a *api) enrollWorker(w http.ResponseWriter, r *http.Request) {
+func (a *api) registerWorker(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !equalWorkerID(r, id) {
+		writeError(w, 403, "wrong_worker")
+		return
+	}
 	var in struct {
-		ID              string          `json:"id"`
-		EnrollmentToken string          `json:"enrollmentToken"`
-		Capabilities    json.RawMessage `json:"capabilities"`
+		Capabilities json.RawMessage `json:"capabilities"`
 	}
-	if readJSON(w, r, &in) != nil || !identifier.MatchString(in.ID) || len(in.EnrollmentToken) != 64 || !json.Valid(in.Capabilities) {
-		writeError(w, 400, "invalid_enrollment")
+	if readJSON(w, r, &in) != nil {
+		writeError(w, 400, "invalid_capabilities")
 		return
 	}
-	var capability struct {
-		Runtime     string `json:"runtime"`
-		Profile     string `json:"profile"`
-		Environment string `json:"environment"`
-	}
-	if json.Unmarshal(in.Capabilities, &capability) != nil || capability.Runtime != "opencode" || capability.Profile != "disposable-fixture" || capability.Environment != "nix-flake" {
-		writeError(w, 400, "unsupported_capabilities")
+	capabilities, code := parseWorkerCapabilities(in.Capabilities)
+	if code != "" {
+		writeError(w, 400, code)
 		return
 	}
-	token, hash, err := workerToken()
-	if err != nil {
-		writeError(w, 500, "token_error")
+	var state string
+	var lastSeen time.Time
+	err := a.db.QueryRow(r.Context(), `UPDATE workers SET capabilities=$2,last_seen_at=now() WHERE id=$1 AND state IN ('pending','active','paused') RETURNING state,last_seen_at`, id, capabilities).Scan(&state, &lastSeen)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 401, "unauthorized")
 		return
 	}
-	enrollmentHash := sha256.Sum256([]byte(in.EnrollmentToken))
-	command, err := a.db.Exec(r.Context(), `UPDATE workers SET state='active',enrollment_hash=NULL,auth_hash=$3,capabilities=$4,last_seen_at=now() WHERE id=$1 AND state='pending' AND enrollment_hash=$2`, in.ID, enrollmentHash[:], hash, in.Capabilities)
 	if err != nil {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	if command.RowsAffected() != 1 {
-		writeError(w, 401, "invalid_enrollment")
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"id": id, "state": state, "capabilities": json.RawMessage(capabilities), "lastSeenAt": lastSeen})
+}
+
+func (a *api) getWorkerState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !equalWorkerID(r, id) {
+		writeError(w, 403, "wrong_worker")
 		return
 	}
-	writeJSON(w, 200, map[string]string{"id": in.ID, "workerToken": token})
+	var state string
+	var capabilities json.RawMessage
+	var lastSeen time.Time
+	var activatedAt *time.Time
+	err := a.db.QueryRow(r.Context(), `UPDATE workers SET last_seen_at=now() WHERE id=$1 AND state IN ('pending','active','paused') RETURNING state,capabilities,last_seen_at,activated_at`, id).Scan(&state, &capabilities, &lastSeen, &activatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 401, "unauthorized")
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"id": id, "state": state, "capabilities": capabilities, "lastSeenAt": lastSeen, "activatedAt": activatedAt})
 }
 
 func (a *api) authenticatedWorker(next http.HandlerFunc) http.HandlerFunc {
@@ -99,7 +176,7 @@ func (a *api) authenticatedWorker(next http.HandlerFunc) http.HandlerFunc {
 		}
 		hash := sha256.Sum256([]byte(strings.TrimPrefix(auth, "Bearer ")))
 		var id string
-		err := a.db.QueryRow(r.Context(), `SELECT id FROM workers WHERE auth_hash=$1 AND state IN ('active','paused')`, hash[:]).Scan(&id)
+		err := a.db.QueryRow(r.Context(), `SELECT id FROM workers WHERE token_hash=$1 AND state IN ('pending','active','paused')`, hash[:]).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, 401, "unauthorized")
 			return
@@ -118,7 +195,7 @@ func authenticatedWorkerID(r *http.Request) string {
 }
 
 func (a *api) listWorkers(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT id,state,capabilities,last_seen_at FROM workers ORDER BY id`)
+	rows, err := a.db.Query(r.Context(), `SELECT id,state,capabilities,last_seen_at,created_at,activated_at FROM workers ORDER BY id`)
 	if err != nil {
 		writeError(w, 500, "storage_error")
 		return
@@ -129,11 +206,13 @@ func (a *api) listWorkers(w http.ResponseWriter, r *http.Request) {
 		var id, state string
 		var capabilities json.RawMessage
 		var lastSeen *time.Time
-		if rows.Scan(&id, &state, &capabilities, &lastSeen) != nil {
+		var createdAt time.Time
+		var activatedAt *time.Time
+		if rows.Scan(&id, &state, &capabilities, &lastSeen, &createdAt, &activatedAt) != nil {
 			writeError(w, 500, "storage_error")
 			return
 		}
-		items = append(items, map[string]any{"id": id, "state": state, "capabilities": capabilities, "lastSeenAt": lastSeen})
+		items = append(items, map[string]any{"id": id, "state": state, "capabilities": capabilities, "lastSeenAt": lastSeen, "createdAt": createdAt, "activatedAt": activatedAt})
 	}
 	if rows.Err() != nil {
 		writeError(w, 500, "storage_error")
@@ -146,7 +225,10 @@ func (a *api) listWorkers(w http.ResponseWriter, r *http.Request) {
 func (a *api) getWorker(w http.ResponseWriter, r *http.Request) {
 	var id, state string
 	var capabilities json.RawMessage
-	err := a.db.QueryRow(r.Context(), `SELECT id,state,capabilities FROM workers WHERE id=$1`, r.PathValue("id")).Scan(&id, &state, &capabilities)
+	var lastSeen *time.Time
+	var createdAt time.Time
+	var activatedAt *time.Time
+	err := a.db.QueryRow(r.Context(), `SELECT id,state,capabilities,last_seen_at,created_at,activated_at FROM workers WHERE id=$1`, r.PathValue("id")).Scan(&id, &state, &capabilities, &lastSeen, &createdAt, &activatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 404, "worker_not_found")
 		return
@@ -155,11 +237,13 @@ func (a *api) getWorker(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": id, "state": state, "capabilities": capabilities})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"id": id, "state": state, "capabilities": capabilities, "lastSeenAt": lastSeen, "createdAt": createdAt, "activatedAt": activatedAt})
 }
 
 func (a *api) setWorkerState(w http.ResponseWriter, r *http.Request) {
 	state := r.PathValue("state")
+	id := r.PathValue("id")
 	if state != "paused" && state != "active" && state != "revoked" {
 		writeError(w, 400, "invalid_state")
 		return
@@ -167,29 +251,48 @@ func (a *api) setWorkerState(w http.ResponseWriter, r *http.Request) {
 	if state == "revoked" && !a.requireRecentAuth(w, r) {
 		return
 	}
-	command, err := a.db.Exec(r.Context(), `UPDATE workers SET state=$2,enrollment_hash=CASE WHEN $2='revoked' THEN NULL ELSE enrollment_hash END,auth_hash=CASE WHEN $2='revoked' THEN NULL ELSE auth_hash END WHERE id=$1 AND state IN ('active','paused')`, r.PathValue("id"), state)
+	var query string
+	switch state {
+	case "active":
+		query = `UPDATE workers SET state='active',activated_at=coalesce(activated_at,now()) WHERE id=$1 AND state IN ('pending','paused','active')`
+	case "paused":
+		query = `UPDATE workers SET state='paused' WHERE id=$1 AND state IN ('pending','active','paused')`
+	case "revoked":
+		query = `UPDATE workers SET state='revoked',token_hash=NULL,auth_hash=NULL,enrollment_hash=NULL WHERE id=$1 AND state IN ('pending','active','paused')`
+	}
+	command, err := a.db.Exec(r.Context(), query, id)
 	if err != nil {
 		writeError(w, 500, "storage_error")
 		return
 	}
 	if command.RowsAffected() != 1 {
-		writeError(w, 404, "worker_not_found")
+		var exists bool
+		if err := a.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM workers WHERE id=$1)`, id).Scan(&exists); err != nil {
+			writeError(w, 500, "storage_error")
+			return
+		}
+		if exists {
+			writeError(w, 409, "invalid_worker_state")
+		} else {
+			writeError(w, 404, "worker_not_found")
+		}
 		return
 	}
-	a.auditRequest(r, "worker.state", r.PathValue("id")+":"+state)
-	writeJSON(w, 200, map[string]string{"id": r.PathValue("id"), "state": state})
+	a.auditRequest(r, "worker.state", id+":"+state)
+	writeJSON(w, 200, map[string]string{"id": id, "state": state})
 }
 
 func (a *api) rotateWorker(w http.ResponseWriter, r *http.Request) {
 	if !a.requireRecentAuth(w, r) {
 		return
 	}
+	id := r.PathValue("id")
 	token, hash, err := workerToken()
 	if err != nil {
 		writeError(w, 500, "token_error")
 		return
 	}
-	command, err := a.db.Exec(r.Context(), `UPDATE workers SET auth_hash=$2 WHERE id=$1 AND state IN ('active','paused')`, r.PathValue("id"), hash)
+	command, err := a.db.Exec(r.Context(), `UPDATE workers SET token_hash=$2 WHERE id=$1 AND state IN ('pending','active','paused')`, id, hash)
 	if err != nil {
 		writeError(w, 500, "storage_error")
 		return
@@ -198,8 +301,9 @@ func (a *api) rotateWorker(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "worker_not_found")
 		return
 	}
-	a.auditRequest(r, "worker.rotate", r.PathValue("id"))
-	writeJSON(w, 200, map[string]string{"id": r.PathValue("id"), "workerToken": token})
+	a.auditRequest(r, "worker.rotate", id)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]string{"id": id, "workerToken": token})
 }
 
 func equalWorkerID(r *http.Request, id string) bool {

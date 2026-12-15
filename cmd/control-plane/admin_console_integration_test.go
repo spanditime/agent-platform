@@ -17,6 +17,8 @@ import (
 	"github.com/spanditime/agent-platform/internal/config"
 )
 
+const testWorkerUUID = "33333333-3333-4333-8333-333333333333"
+
 func openAdminTestDB(t *testing.T) (*pgxpool.Pool, context.Context) {
 	t.Helper()
 	databaseURL := os.Getenv("AP_TEST_DATABASE_URL")
@@ -451,17 +453,55 @@ func TestPostgresAdminSetupStatusAndManagement(t *testing.T) {
 	if steps["mapping"]["status"] != "complete" || steps["worker"]["status"] != "action_required" || next != "worker" {
 		t.Fatalf("unexpected status after mapping: next=%s %v", next, steps)
 	}
-	createdWorker := adminCall(t, app, http.MethodPost, "/v1/workers", map[string]string{"id": "worker-one"}, cookie, csrf)
+	createdWorker := adminCall(t, app, http.MethodPost, "/v1/workers", map[string]string{}, cookie, csrf)
 	if createdWorker.Code != http.StatusCreated {
 		t.Fatalf("worker create status %d: %s", createdWorker.Code, createdWorker.Body.String())
 	}
-	enrollmentToken := decodeObject(t, createdWorker)["enrollmentToken"].(string)
+	workerToken := decodeObject(t, createdWorker)["workerToken"].(string)
+	workerID := decodeObject(t, createdWorker)["id"].(string)
+	if !workerUUID.MatchString(workerID) {
+		t.Fatalf("unexpected generated worker UUID %q", workerID)
+	}
 	workerList := adminCall(t, app, http.MethodGet, "/v1/workers", nil, cookie, "")
-	if workerList.Code != 200 || !strings.Contains(workerList.Body.String(), `"id":"worker-one"`) || strings.Contains(workerList.Body.String(), enrollmentToken) || strings.Contains(workerList.Body.String(), "enrollment_hash") {
+	if workerList.Code != 200 || !strings.Contains(workerList.Body.String(), `"id":"`+workerID+`"`) || strings.Contains(workerList.Body.String(), workerToken) || strings.Contains(workerList.Body.String(), "token_hash") {
 		t.Fatalf("unsafe worker list %d: %s", workerList.Code, workerList.Body.String())
 	}
-	if got := adminCall(t, app, http.MethodPost, "/v1/workers/enroll", map[string]any{"id": "worker-one", "enrollmentToken": enrollmentToken, "capabilities": map[string]string{"runtime": "opencode", "profile": "disposable-fixture", "environment": "nix-flake"}}, nil, ""); got.Code != 200 {
-		t.Fatalf("enroll status %d: %s", got.Code, got.Body.String())
+	registerReq := httptest.NewRequest(http.MethodPost, "/v1/workers/"+workerID+"/register", jsonBody(map[string]any{"capabilities": map[string]string{"runtime": "opencode", "profile": "disposable-fixture", "environment": "nix-flake"}}))
+	registerReq.Header.Set("Content-Type", "application/json")
+	registerReq.Header.Set("Authorization", "Bearer "+workerToken)
+	registered := httptest.NewRecorder()
+	app.ServeHTTP(registered, registerReq)
+	if registered.Code != 200 || !strings.Contains(registered.Body.String(), `"state":"pending"`) {
+		t.Fatalf("register status %d: %s", registered.Code, registered.Body.String())
+	}
+	steps, next, _ = stepStatuses(t, adminCall(t, app, http.MethodGet, "/v1/setup-status", nil, cookie, ""))
+	if steps["worker"]["status"] != "action_required" || next != "worker" {
+		t.Fatalf("pending worker status: next=%s %v", next, steps)
+	}
+	if got := adminCall(t, app, http.MethodPost, "/v1/workers/"+workerID+"/active", map[string]string{}, cookie, csrf); got.Code != 200 {
+		t.Fatalf("worker activate status %d: %s", got.Code, got.Body.String())
+	}
+	rotated := adminCall(t, app, http.MethodPost, "/v1/workers/"+workerID+"/rotate", map[string]string{}, cookie, csrf)
+	if rotated.Code != 200 {
+		t.Fatalf("worker rotate status %d: %s", rotated.Code, rotated.Body.String())
+	}
+	replacement := decodeObject(t, rotated)["workerToken"].(string)
+	if replacement == workerToken || strings.Contains(rotated.Body.String(), "token_hash") {
+		t.Fatalf("unsafe worker rotation response")
+	}
+	stateReq := httptest.NewRequest(http.MethodGet, "/v1/workers/"+workerID+"/state", nil)
+	stateReq.Header.Set("Authorization", "Bearer "+workerToken)
+	stateRec := httptest.NewRecorder()
+	app.ServeHTTP(stateRec, stateReq)
+	if stateRec.Code != 401 {
+		t.Fatalf("rotated worker token still authenticates: %d", stateRec.Code)
+	}
+	stateReq = httptest.NewRequest(http.MethodGet, "/v1/workers/"+workerID+"/state", nil)
+	stateReq.Header.Set("Authorization", "Bearer "+replacement)
+	stateRec = httptest.NewRecorder()
+	app.ServeHTTP(stateRec, stateReq)
+	if stateRec.Code != 200 {
+		t.Fatalf("replacement worker token rejected: %d %s", stateRec.Code, stateRec.Body.String())
 	}
 	steps, next, _ = stepStatuses(t, adminCall(t, app, http.MethodGet, "/v1/setup-status", nil, cookie, ""))
 	if steps["worker"]["status"] != "complete" || steps["forgejo"]["status"] != "action_required" || next != "forgejo" {
@@ -531,13 +571,13 @@ func TestPostgresAdminSetupStatusAndManagement(t *testing.T) {
 	if _, err := db.Exec(ctx, `UPDATE admin_sessions SET last_reauth_at=now()-interval '1 hour' WHERE revoked_at IS NULL`); err != nil {
 		t.Fatal(err)
 	}
-	if got := adminCall(t, app, http.MethodPost, "/v1/workers/worker-one/revoked", map[string]string{}, cookie, csrf); got.Code != http.StatusForbidden || decodeObject(t, got)["error"] != "reauthentication_required" {
+	if got := adminCall(t, app, http.MethodPost, "/v1/workers/"+workerID+"/revoked", map[string]string{}, cookie, csrf); got.Code != http.StatusForbidden || decodeObject(t, got)["error"] != "reauthentication_required" {
 		t.Fatalf("stale reauth revoke status %d: %s", got.Code, got.Body.String())
 	}
 	if got := adminCall(t, app, http.MethodPost, "/v1/admin/reauth", map[string]string{"password": "admin-password-123"}, cookie, csrf); got.Code != http.StatusOK {
 		t.Fatalf("second reauth status %d", got.Code)
 	}
-	if got := adminCall(t, app, http.MethodPost, "/v1/workers/worker-one/revoked", map[string]string{}, cookie, csrf); got.Code != http.StatusOK {
+	if got := adminCall(t, app, http.MethodPost, "/v1/workers/"+workerID+"/revoked", map[string]string{}, cookie, csrf); got.Code != http.StatusOK {
 		t.Fatalf("revoke after reauth status %d: %s", got.Code, got.Body.String())
 	}
 	var audits int
@@ -594,12 +634,22 @@ func TestPostgresAdminRedactionAndCollisions(t *testing.T) {
 	if got := adminCall(t, app, http.MethodPut, "/v1/projects/project-one/models/planning", map[string]string{"modelId": "model-one"}, cookie, csrf); got.Code != http.StatusOK {
 		t.Fatalf("mapping status %d: %s", got.Code, got.Body.String())
 	}
-	createdWorker := adminCall(t, app, http.MethodPost, "/v1/workers", map[string]string{"id": "worker-one"}, cookie, csrf)
-	enrollmentToken := decodeObject(t, createdWorker)["enrollmentToken"].(string)
-	enrolled := adminCall(t, app, http.MethodPost, "/v1/workers/enroll", map[string]any{"id": "worker-one", "enrollmentToken": enrollmentToken, "capabilities": map[string]string{"runtime": "opencode", "profile": "disposable-fixture", "environment": "nix-flake"}}, nil, "")
-	workerToken := decodeObject(t, enrolled)["workerToken"].(string)
-	secrets := []string{adminPassword, cookie.Value, encryptionKey, providerKey, enrollmentToken, workerToken, cfg.AdminToken, cfg.IntegrationToken, cfg.BootstrapSecret, cfg.ForgejoAuthorization, cfg.ForgejoWebhookSecret}
-	paths := []string{"/v1/admin/session", "/v1/setup-status", "/v1/providers", "/v1/models", "/v1/projects", "/v1/projects/project-one/models", "/v1/workers", "/v1/workers/worker-one", "/v1/chatgpt/credential-key", "/console", "/assets/console.js"}
+	createdWorker := adminCall(t, app, http.MethodPost, "/v1/workers", map[string]string{"id": testWorkerUUID}, cookie, csrf)
+	workerToken := decodeObject(t, createdWorker)["workerToken"].(string)
+	registerReq := httptest.NewRequest(http.MethodPost, "/v1/workers/"+testWorkerUUID+"/register", jsonBody(map[string]any{"capabilities": map[string]string{"runtime": "opencode", "profile": "disposable-fixture", "environment": "nix-flake"}}))
+	registerReq.Header.Set("Content-Type", "application/json")
+	registerReq.Header.Set("Authorization", "Bearer "+workerToken)
+	registered := httptest.NewRecorder()
+	app.ServeHTTP(registered, registerReq)
+	if registered.Code != 200 {
+		t.Fatalf("worker register status %d: %s", registered.Code, registered.Body.String())
+	}
+	var tokenHashHex string
+	if err := db.QueryRow(ctx, `SELECT encode(token_hash,'hex') FROM workers WHERE id=$1`, testWorkerUUID).Scan(&tokenHashHex); err != nil || tokenHashHex == "" {
+		t.Fatalf("worker token hash missing: %v", err)
+	}
+	secrets := []string{adminPassword, cookie.Value, encryptionKey, providerKey, workerToken, tokenHashHex, cfg.AdminToken, cfg.IntegrationToken, cfg.BootstrapSecret, cfg.ForgejoAuthorization, cfg.ForgejoWebhookSecret}
+	paths := []string{"/v1/admin/session", "/v1/setup-status", "/v1/providers", "/v1/models", "/v1/projects", "/v1/projects/project-one/models", "/v1/workers", "/v1/workers/" + testWorkerUUID, "/v1/chatgpt/credential-key", "/console", "/assets/console.js"}
 	for _, path := range paths {
 		rec := adminCall(t, app, http.MethodGet, path, nil, cookie, "")
 		if rec.Code != http.StatusOK {
