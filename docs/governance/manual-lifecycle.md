@@ -5,7 +5,7 @@ Until Agent Platform exists, Codex and the human developer perform project work 
 1. Human selects or requests a capability from the [roadmap](../product/roadmap.yaml).
 2. Codex loads only relevant context and adopts the requirements analyst role.
 3. Codex researches external interfaces and analyzes impact when needed.
-4. Codex adopts architect and iteration planner roles, then proposes the next numbered OpenSpec iteration (`NN-kebab-case`).
+4. Codex adopts architect and iteration planner roles, then proposes the next numbered OpenSpec iteration (`NN-kebab-case`, or `NNa-kebab-case` when inserting before the next number).
 5. Human reviews and approves the proposal before substantial implementation.
 6. Codex adopts developer role and implements only the approved scope.
    As tasks complete, Codex updates the change's `changelog.md` with actual work, checks and limitations.

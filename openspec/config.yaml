@@ -9,12 +9,12 @@ context: |
   Managed repositories supply the agent executable through a pinned flake. The platform flake supplies development tools.
   Forgejo and Actions Runner provide external review and independent CI; external interfaces require versioned verification.
   Record provenance to the relevant source document and distinguish verified facts from assumptions and open decisions.
-  Active changes are numbered iterations named NN-kebab-case in planned implementation order. Use the full numbered name in commands, roadmap references and links. Numbers are stable and never reused.
+  Active changes are numbered iterations named NN-kebab-case in planned implementation order. Insert a suffixed iteration such as 06a-kebab-case between two existing numbers instead of renumbering them. Use the full numbered name in commands, roadmap references and links. Numbers are stable and never reused.
 rules:
   proposal:
     - Identify source requirements, affected milestones, impact, exclusions and human approval needed.
     - State whether each cited behavior is approved target, implemented, or newly proposed.
-    - Create the change as the next NN-kebab-case iteration and update roadmap changeRefs, docs and branch names with the full numbered name.
+    - Create the change as the next NN-kebab-case iteration, or the next suffixed iteration when inserting before the next whole number, and update roadmap changeRefs, docs and branch names with the full numbered name.
   specs:
     - Use testable SHALL requirements and observable scenarios; cite source sections for traceability.
     - Do not put unimplemented capabilities in openspec/specs/ before review and delivery.

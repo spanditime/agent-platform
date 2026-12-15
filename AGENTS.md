@@ -12,10 +12,10 @@ Run the relevant available target from [Taskfile.yml](Taskfile.yml); planned com
 
 ## Numbered iterations
 
-Every active OpenSpec change is a numbered iteration. Create it as `openspec/changes/NN-kebab-case/`, where `NN` is a zero-padded two-digit sequence number allocated in planned implementation order. Use the full directory name, including the prefix, in OpenSpec commands, roadmap `changeRefs`, documentation links and branch names.
+Every active OpenSpec change is a numbered iteration. Create it as `openspec/changes/NN-kebab-case/`, where `NN` is a zero-padded two-digit sequence number allocated in planned implementation order. When an iteration must be inserted between two existing numbers without renumbering them, append a lowercase letter, for example `06a-kebab-case`. Use the full directory name, including the prefix, in OpenSpec commands, roadmap `changeRefs`, documentation links and branch names.
 
-- Allocate the next number after the highest currently allocated number. Do not renumber existing changes when an earlier change is archived or abandoned.
-- Numbers are stable and never reused. If an iteration is dropped, record that outcome in its changelog or archive it rather than giving its number to another change.
+- Allocate the next whole number after the highest currently allocated number. Insert a suffixed iteration (`06a`, `06b`) immediately after its base number and before the next whole number.
+- Numbers are stable and never reused. A suffixed iteration is distinct from its base: `06` and `06a` are different iterations. If an iteration is dropped, record that outcome in its changelog or archive it rather than giving its number to another change.
 - Keep numbers contiguous for planned work while the plan is active; gaps are acceptable only when a reserved iteration is documented in the roadmap.
 - Archive a numbered change as `openspec/changes/archive/YYYY-MM-DD-NN-kebab-case/`. The original number remains in the archived name; existing archives created before this convention keep their current names.
 - `scripts/validate-project.mjs` rejects an active change directory that is not numbered and rejects duplicate sequence numbers. Fix the directory name and all references instead of bypassing the check.

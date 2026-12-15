@@ -15,7 +15,8 @@ Status: approved target. M0 and M1 are implemented and accepted in [`openspec/sp
 | Project agent policy and role/model capabilities | [Project contract](project-contract.md) | M2 proposal [04-project-agent-policy](../../openspec/changes/04-project-agent-policy/proposal.md) |
 | Project bot identities and scoped API keys | [Execution and integration](../architecture/execution-and-integration.md) | M2 proposal [05-project-bot-credentials](../../openspec/changes/05-project-bot-credentials/proposal.md) |
 | Secret broker for external-service tests | [Isolation and environments](../architecture/isolation-and-environments.md) | M2 proposal [06-secret-broker](../../openspec/changes/06-secret-broker/proposal.md) |
-| First dogfooded change | [Roadmap](roadmap.yaml) | M2 proposal [07-dogfood-first-change](../../openspec/changes/07-dogfood-first-change/proposal.md) |
+| Active-change discovery, task/blocker index and delivery queue | [Project contract](project-contract.md), [scheduling](../architecture/scheduling-and-workers.md) | M2 proposal [06a-change-delivery-queue](../../openspec/changes/06a-change-delivery-queue/proposal.md) |
+| First dogfooded change | [Roadmap](roadmap.yaml) | M2 validation iteration [07-dogfood-first-change](../../openspec/changes/07-dogfood-first-change/proposal.md) |
 | Planning, code review and spec review agents | [Governance](governance.md) | M3 proposal [08-planning-review-agents](../../openspec/changes/08-planning-review-agents/proposal.md) |
 | Comment triggers and review corrections | [Execution and integration](../architecture/execution-and-integration.md) | M4 proposal [09-review-comment-triggers](../../openspec/changes/09-review-comment-triggers/proposal.md) |
 | Governance, audits and learning | [Governance](governance.md) | M6–M7 in [roadmap](roadmap.yaml) |
