@@ -46,6 +46,8 @@ go build -o "$fixture_dir/control-plane" ./cmd/control-plane
 
 `AP_CHATGPT_KEY_FILE` must be an absolute path in a private directory. If it is omitted, the settings page can generate a key in an operator-managed private state directory. `AP_CHATGPT_CREDENTIAL_KEY` remains a compatibility path.
 
+The walking-skeleton fixture sets `AP_ADMIN_TOKEN=fixture-admin` as the explicit legacy transition path. For a real installation use the session-based console at `/console` and the first-boot/session flow described in the [admin console note](admin-console.md): create the first administrator on the loopback listener (or with a one-time bootstrap secret remotely), optionally provision `AP_ADMIN_USER`/`AP_ADMIN_PASSWORD` at startup, then manage providers, models, projects, mappings and workers from the authenticated console. `AP_ADMIN_TOKEN` is optional and required only by this legacy fixture path.
+
 ## 4. Verify readiness and authentication
 
 ```bash

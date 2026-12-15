@@ -1,0 +1,280 @@
+'use strict';
+
+let csrfToken = '';
+let currentUser = '';
+let authMode = '';
+
+const $ = id => document.getElementById(id);
+const message = $('message');
+
+function show(id, visible) {
+  $(id).classList.toggle('hidden', !visible);
+}
+
+function setMessage(text) {
+  message.textContent = text || '';
+}
+
+function clearSecretInputs() {
+  for (const id of ['setup-password', 'setup-secret', 'signin-password', 'current-password', 'new-password', 'reauth-password', 'import-key', 'provider-key']) {
+    const field = $(id);
+    if (field) field.value = '';
+  }
+}
+
+async function api(path, method = 'GET', body) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  const response = await fetch(path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    credentials: 'same-origin',
+    cache: 'no-store',
+  });
+  let data = {};
+  try { data = await response.json(); } catch (_) { data = {}; }
+  if (!response.ok) {
+    const error = new Error(data.error || `HTTP ${response.status}`);
+    error.status = response.status;
+    error.code = data.error || '';
+    throw error;
+  }
+  return data;
+}
+
+function textList(element, items, render) {
+  element.textContent = '';
+  if (!items.length) {
+    element.textContent = 'None.';
+    return;
+  }
+  for (const item of items) {
+    const line = document.createElement('div');
+    line.textContent = render(item);
+    element.appendChild(line);
+  }
+}
+
+function showConsole() {
+  show('setup-panel', false);
+  show('signin-panel', false);
+  show('change-password-panel', false);
+  show('console-main', true);
+  $('session-user').textContent = currentUser;
+  $('session-mode').textContent = authMode;
+  show('reauth-area', authMode === 'session');
+}
+
+async function initial() {
+  try {
+    const session = await api('/v1/admin/session');
+    currentUser = session.username;
+    authMode = session.authMode;
+    csrfToken = session.csrfToken || '';
+    if (session.mustChangePassword) {
+      show('change-password-panel', true);
+      return;
+    }
+    showConsole();
+    await refresh();
+  } catch (error) {
+    if (error.status !== 401) {
+      setMessage(error.message);
+      return;
+    }
+    try {
+      const bootstrap = await api('/v1/bootstrap/status');
+      if (bootstrap.setupRequired) {
+        show('setup-panel', true);
+        show('setup-secret-row', bootstrap.bootstrapSecretRequired);
+      } else {
+        show('signin-panel', true);
+      }
+    } catch (bootstrapError) {
+      setMessage(bootstrapError.message);
+    }
+  }
+}
+
+function renderSteps(steps, nextStep) {
+  const container = $('setup-steps');
+  container.textContent = '';
+  $('next-step').textContent = nextStep;
+  for (const step of steps) {
+    const row = document.createElement('div');
+    row.className = 'status';
+    row.textContent = `${step.title}: ${step.status}${step.detail ? ' — ' + step.detail : ''}`;
+    container.appendChild(row);
+  }
+}
+
+async function refresh(clearMessage = true) {
+  if (clearMessage) setMessage('');
+  try {
+    const setup = await api('/v1/setup-status');
+    renderSteps(setup.steps, setup.nextStep);
+  } catch (error) { setMessage(error.message); }
+
+  try {
+    const key = await api('/v1/chatgpt/credential-key');
+    $('key-status').textContent = key.configured
+      ? `Configured (${key.source}). The key value is never shown here.`
+      : key.source === 'none' ? 'Key storage is unavailable on this control plane.' : 'No usable key configured.';
+    $('generate-key').disabled = key.configured || key.source !== 'control-plane' || authMode !== 'session';
+    $('import-key-submit').disabled = $('generate-key').disabled;
+  } catch (error) { $('key-status').textContent = error.message; }
+
+  try {
+    const connection = await api('/v1/chatgpt/connection');
+    $('chatgpt-status').textContent = connection.connected ? `Connected as ${connection.email}.` : 'Disconnected.';
+  } catch (error) {
+    $('chatgpt-status').textContent = error.code === 'chatgpt_not_connected' ? 'No account connected.' : error.message;
+  }
+
+  try {
+    const providers = await api('/v1/providers');
+    textList($('provider-list'), providers, p => `${p.id}: ${p.baseUrl} (${p.enabled ? 'enabled' : 'disabled'})`);
+  } catch (error) { $('provider-list').textContent = error.message; }
+
+  try {
+    const models = await api('/v1/models');
+    textList($('model-list'), models, m => `${m.id}: ${m.providerId}/${m.modelSlug} (${m.enabled ? 'enabled' : 'disabled'}, revision ${m.revision})`);
+  } catch (error) { $('model-list').textContent = error.message; }
+
+  try {
+    const projects = await api('/v1/projects');
+    textList($('project-list'), projects, p => `${p.id}: ${p.repositoryUrl} @ ${p.stableBranch}/${p.sourceRevision}`);
+  } catch (error) { $('project-list').textContent = error.message; }
+
+  try {
+    const workers = await api('/v1/workers');
+    textList($('worker-list'), workers, w => `${w.id}: ${w.state} (${w.capabilities ? JSON.stringify(w.capabilities) : 'no capabilities'})`);
+  } catch (error) { $('worker-list').textContent = error.message; }
+}
+
+async function action(work, success) {
+  setMessage('');
+  try {
+    await work();
+    await refresh(false);
+    clearSecretInputs();
+    if (success) setMessage(success);
+  } catch (error) {
+    if (error.code === 'reauthentication_required') {
+      setMessage('Confirm your password below before this sensitive change.');
+    } else {
+      setMessage(error.message);
+    }
+  }
+}
+
+$('setup-submit').addEventListener('click', () => action(async () => {
+  const data = await api('/v1/bootstrap', 'POST', {
+    username: $('setup-username').value.trim(),
+    password: $('setup-password').value,
+    bootstrapSecret: $('setup-secret').value,
+  });
+  csrfToken = data.csrfToken;
+  currentUser = data.username;
+  authMode = 'session';
+  clearSecretInputs();
+  showConsole();
+}, 'Administrator created.'));
+$('signin-submit').addEventListener('click', () => action(async () => {
+  const data = await api('/v1/admin/sign-in', 'POST', {
+    username: $('signin-username').value.trim(),
+    password: $('signin-password').value,
+  });
+  csrfToken = data.csrfToken;
+  currentUser = data.username;
+  authMode = 'session';
+  clearSecretInputs();
+  if (data.mustChangePassword) {
+    show('signin-panel', false);
+    show('change-password-panel', true);
+  } else {
+    showConsole();
+  }
+}, ''));
+$('change-password-submit').addEventListener('click', () => action(async () => {
+  await api('/v1/admin/password', 'POST', {
+    currentPassword: $('current-password').value,
+    newPassword: $('new-password').value,
+  });
+  show('change-password-panel', false);
+  showConsole();
+}, 'Password changed.'));
+$('signout').addEventListener('click', () => action(async () => {
+  await api('/v1/admin/sign-out', 'POST', {});
+  csrfToken = '';
+  currentUser = '';
+  show('console-main', false);
+  show('signin-panel', true);
+}, ''));
+$('refresh').addEventListener('click', () => refresh());
+$('reauth-submit').addEventListener('click', () => action(() => api('/v1/admin/reauth', 'POST', { password: $('reauth-password').value }), 'Password confirmed.'));
+$('generate-key').addEventListener('click', () => action(() => api('/v1/chatgpt/credential-key', 'POST', { action: 'generate' }), 'Credential key generated.'));
+$('import-key-submit').addEventListener('click', () => action(() => api('/v1/chatgpt/credential-key', 'POST', { action: 'import', key: $('import-key').value.trim() }), 'Credential key imported.'));
+$('connect-chatgpt').addEventListener('click', async () => {
+  setMessage('');
+  try {
+    const data = await api('/v1/chatgpt/connect', 'POST', {});
+    window.open(data.authorizationUrl, '_blank');
+    setMessage('Complete sign-in in the new tab, then refresh persisted state.');
+  } catch (error) { setMessage(error.message); }
+});
+$('create-project').addEventListener('click', () => action(() => api('/v1/projects', 'POST', {
+  id: $('project-id').value.trim(),
+  repositoryUrl: $('project-repo').value.trim(),
+  credentialRef: $('project-credential').value.trim(),
+  stableBranch: $('project-branch').value.trim(),
+  sourceRevision: $('project-revision').value.trim(),
+}), 'Project registered.'));
+$('save-mapping').addEventListener('click', () => action(() => api(`/v1/projects/${encodeURIComponent($('mapping-project').value.trim())}/models/${encodeURIComponent($('mapping-kind').value)}`, 'PUT', { modelId: $('mapping-model').value.trim() }), 'Mapping saved.'));
+$('load-mappings').addEventListener('click', async () => {
+  setMessage('');
+  try {
+    const items = await api(`/v1/projects/${encodeURIComponent($('mapping-project').value.trim())}/models`);
+    textList($('mapping-list'), items, m => `${m.workloadKind}: ${m.modelId} (revision ${m.revision})`);
+  } catch (error) { $('mapping-list').textContent = error.message; }
+});
+$('create-provider').addEventListener('click', () => action(() => api('/v1/providers', 'POST', {
+  id: $('provider-id').value.trim(),
+  baseUrl: $('provider-url').value.trim(),
+  apiKey: $('provider-key').value.trim(),
+  enabled: $('provider-enabled').checked,
+}), 'Provider connected.'));
+$('update-provider').addEventListener('click', () => action(() => api(`/v1/providers/${encodeURIComponent($('provider-id').value.trim())}`, 'PUT', {
+  baseUrl: $('provider-url').value.trim(),
+  apiKey: $('provider-key').value.trim(),
+  enabled: $('provider-enabled').checked,
+}), 'Provider updated.'));
+$('create-model').addEventListener('click', () => action(() => api('/v1/models', 'POST', {
+  id: $('model-id').value.trim(),
+  providerId: $('model-provider').value.trim(),
+  modelSlug: $('model-slug').value.trim(),
+  enabled: $('model-enabled').checked,
+}), 'Model added.'));
+$('update-model').addEventListener('click', () => action(() => api(`/v1/models/${encodeURIComponent($('model-id').value.trim())}`, 'PUT', {
+  providerId: $('model-provider').value.trim(),
+  modelSlug: $('model-slug').value.trim(),
+  enabled: $('model-enabled').checked,
+}), 'Model updated.'));
+$('create-worker').addEventListener('click', () => action(async () => {
+  const data = await api('/v1/workers', 'POST', { id: $('worker-id').value.trim() });
+  $('worker-once').textContent = JSON.stringify({ id: data.id, enrollmentToken: data.enrollmentToken });
+  show('worker-once', true);
+}, 'Pending worker created.'));
+for (const [id, state] of [['worker-pause', 'paused'], ['worker-active', 'active']]) {
+  $(id).addEventListener('click', () => action(() => api(`/v1/workers/${encodeURIComponent($('worker-id').value.trim())}/${state}`, 'POST', {}), `Worker ${state}.`));
+}
+$('worker-rotate').addEventListener('click', () => action(async () => {
+  const data = await api(`/v1/workers/${encodeURIComponent($('worker-id').value.trim())}/rotate`, 'POST', {});
+  $('worker-once').textContent = JSON.stringify({ id: data.id, workerToken: data.workerToken });
+  show('worker-once', true);
+}, 'Worker token rotated.'));
+$('worker-revoke').addEventListener('click', () => action(() => api(`/v1/workers/${encodeURIComponent($('worker-id').value.trim())}/revoked`, 'POST', {}), 'Worker revoked.'));
+
+initial();

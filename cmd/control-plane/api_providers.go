@@ -91,6 +91,10 @@ func (a *api) createAPIProvider(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_provider")
 		return
 	}
+	if a.credentialCollision(in.APIKey) {
+		writeError(w, 400, "credential_purpose_collision")
+		return
+	}
 	sealed, err := a.sealAPIKey(in.ID, in.APIKey)
 	if err != nil {
 		writeError(w, 503, "credential_key_unavailable")
@@ -106,6 +110,7 @@ func (a *api) createAPIProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	a.auditRequest(r, "provider.create", in.ID)
 	writeJSON(w, 201, map[string]any{"id": in.ID, "baseUrl": in.BaseURL, "enabled": in.Enabled, "revision": 1})
 }
 
@@ -126,6 +131,10 @@ func (a *api) updateAPIProvider(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "invalid_provider")
 			return
 		}
+		if a.credentialCollision(in.APIKey) {
+			writeError(w, 400, "credential_purpose_collision")
+			return
+		}
 		var err error
 		sealed, err = a.sealAPIKey(id, in.APIKey)
 		if err != nil {
@@ -143,6 +152,7 @@ func (a *api) updateAPIProvider(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
+	a.auditRequest(r, "provider.update", id)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, 200, map[string]any{"id": id, "baseUrl": in.BaseURL, "enabled": in.Enabled, "revision": revision})
 }

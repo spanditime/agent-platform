@@ -17,7 +17,7 @@ in {
     };
     environmentFile = lib.mkOption {
       type = lib.types.path;
-      description = "Runtime environment file containing AP_DATABASE_URL and AP_ADMIN_TOKEN. The ChatGPT credential key is configured through the local settings page.";
+      description = "Runtime environment file containing AP_DATABASE_URL and optional first-boot settings (AP_ADMIN_USER, AP_ADMIN_PASSWORD, AP_BOOTSTRAP_SECRET_FILE). AP_ADMIN_TOKEN is an optional legacy fixture path. The credential key is configured through the console.";
     };
   };
 

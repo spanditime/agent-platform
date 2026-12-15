@@ -110,11 +110,20 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if got := call("GET", "/v1/models", "admin", nil); got.Code != 200 || !strings.Contains(got.Body.String(), `"modelSlug":"gpt-updated"`) || !strings.Contains(got.Body.String(), `"enabled":false`) {
 		t.Fatalf("model status read %d: %s", got.Code, got.Body.String())
 	}
+	if got := call("PUT", "/v1/projects/second-project/models/development", "admin", map[string]string{"modelId": "second-model"}).Code; got != 400 {
+		t.Fatalf("disabled second model mapping status %d", got)
+	}
+	if got := call("PUT", "/v1/models/second-model", "admin", map[string]any{"modelSlug": "gpt-updated", "enabled": true}).Code; got != 200 {
+		t.Fatalf("second model enable status %d", got)
+	}
 	if got := call("PUT", "/v1/projects/second-project/models/development", "admin", map[string]string{"modelId": "second-model"}).Code; got != 200 {
 		t.Fatalf("second project mapping status %d", got)
 	}
 	if got := call("GET", "/v1/projects/second-project/models", "admin", nil); got.Code != 200 || !strings.Contains(got.Body.String(), `"modelId":"second-model"`) {
 		t.Fatalf("second project mapping read %d: %s", got.Code, got.Body.String())
+	}
+	if got := call("PUT", "/v1/models/second-model", "admin", map[string]any{"modelSlug": "gpt-updated", "enabled": false}).Code; got != 200 {
+		t.Fatalf("second model disable status %d", got)
 	}
 	if got := call("PUT", "/v1/projects/fixture/models/development", "admin", map[string]string{"modelId": "fixture-model"}); got.Code != 200 || !strings.Contains(got.Body.String(), `"revision":2`) {
 		t.Fatalf("mapping revision update %d: %s", got.Code, got.Body.String())
@@ -402,8 +411,17 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if got := call("POST", "/v1/workers/worker-two/claim", otherWorker.WorkerToken, nil).Code; got != 409 {
 		t.Fatalf("missing mapping claim status %d", got)
 	}
-	if got := call("PUT", "/v1/projects/second-project/models/planning", "admin", map[string]string{"modelId": "second-model"}).Code; got != 200 {
+	if got := call("PUT", "/v1/projects/second-project/models/planning", "admin", map[string]string{"modelId": "second-model"}).Code; got != 400 {
 		t.Fatalf("disabled model mapping status %d", got)
+	}
+	if got := call("PUT", "/v1/models/second-model", "admin", map[string]any{"modelSlug": "gpt-updated", "enabled": true}).Code; got != 200 {
+		t.Fatalf("model enable status %d", got)
+	}
+	if got := call("PUT", "/v1/projects/second-project/models/planning", "admin", map[string]string{"modelId": "second-model"}).Code; got != 200 {
+		t.Fatalf("enabled model mapping status %d", got)
+	}
+	if got := call("PUT", "/v1/models/second-model", "admin", map[string]any{"modelSlug": "gpt-updated", "enabled": false}).Code; got != 200 {
+		t.Fatalf("model disable status %d", got)
 	}
 	if got := call("POST", "/v1/workers/worker-two/claim", otherWorker.WorkerToken, nil).Code; got != 409 {
 		t.Fatalf("disabled model claim status %d", got)

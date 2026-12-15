@@ -108,12 +108,40 @@ func (a *api) setProjectModel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_mapping")
 		return
 	}
-	var revision int64
-	err := a.db.QueryRow(r.Context(), `INSERT INTO project_model_mappings(project_id,workload_kind,model_id) VALUES($1,$2,$3) ON CONFLICT(project_id,workload_kind) DO UPDATE SET model_id=EXCLUDED.model_id,revision=project_model_mappings.revision+1,updated_at=now() RETURNING revision`, r.PathValue("id"), kind, in.ModelID).Scan(&revision)
+	var projectExists bool
+	if err := a.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1)`, r.PathValue("id")).Scan(&projectExists); err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	if !projectExists {
+		writeError(w, 400, "project_not_found")
+		return
+	}
+	var enabled bool
+	err := a.db.QueryRow(r.Context(), `SELECT enabled FROM model_catalog WHERE id=$1`, in.ModelID).Scan(&enabled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 400, "model_not_found")
+		return
+	}
 	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	if !enabled {
+		writeError(w, 400, "model_unavailable")
+		return
+	}
+	var revision int64
+	err = a.db.QueryRow(r.Context(), `INSERT INTO project_model_mappings(project_id,workload_kind,model_id) VALUES($1,$2,$3) ON CONFLICT(project_id,workload_kind) DO UPDATE SET model_id=EXCLUDED.model_id,revision=project_model_mappings.revision+1,updated_at=now() RETURNING revision`, r.PathValue("id"), kind, in.ModelID).Scan(&revision)
+	if err != nil {
+		if conflict(err) {
+			writeError(w, 400, "invalid_mapping_reference")
+			return
+		}
 		writeError(w, 400, "invalid_mapping_reference")
 		return
 	}
+	a.auditRequest(r, "mapping.set", r.PathValue("id")+":"+kind)
 	writeJSON(w, 200, map[string]any{"projectId": r.PathValue("id"), "workloadKind": kind, "modelId": in.ModelID, "revision": revision})
 }
 

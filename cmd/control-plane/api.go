@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/spanditime/agent-platform/internal/config"
 )
@@ -27,20 +29,30 @@ func newAPI(db *pgxpool.Pool, cfg config.ControlPlane) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"status": "alive"}) })
 	m.HandleFunc("GET /readyz", a.ready)
+	m.HandleFunc("GET /v1/bootstrap/status", a.bootstrapStatus)
+	m.HandleFunc("POST /v1/bootstrap", a.completeBootstrap)
+	m.HandleFunc("POST /v1/admin/sign-in", a.signIn)
+	m.HandleFunc("GET /v1/admin/session", a.admin(a.sessionStatus))
+	m.HandleFunc("POST /v1/admin/sign-out", a.admin(a.signOut))
+	m.HandleFunc("POST /v1/admin/reauth", a.admin(a.reauthenticate))
+	m.HandleFunc("POST /v1/admin/password", a.admin(a.changePassword))
+	m.HandleFunc("GET /v1/setup-status", a.admin(a.setupStatus))
+	m.HandleFunc("GET /console", a.consolePage)
+	m.HandleFunc("GET /assets/console.js", a.consoleScript)
 	m.HandleFunc("POST /v1/projects", a.admin(a.createProject))
 	m.HandleFunc("GET /v1/projects", a.admin(a.listProjects))
 	m.HandleFunc("GET /v1/projects/{id}", a.admin(a.getProject))
 	m.HandleFunc("PUT /v1/projects/{id}/models/{kind}", a.admin(a.setProjectModel))
 	m.HandleFunc("GET /v1/projects/{id}/models", a.admin(a.listProjectModels))
 	m.HandleFunc("POST /v1/models", a.admin(a.createModel))
-	m.HandleFunc("POST /v1/providers", a.admin(a.createAPIProvider))
+	m.HandleFunc("POST /v1/providers", a.adminSensitive(a.createAPIProvider))
 	m.HandleFunc("GET /v1/providers", a.admin(a.listAPIProviders))
-	m.HandleFunc("PUT /v1/providers/{id}", a.admin(a.updateAPIProvider))
+	m.HandleFunc("PUT /v1/providers/{id}", a.adminSensitive(a.updateAPIProvider))
 	m.HandleFunc("GET /v1/models", a.admin(a.listModels))
 	m.HandleFunc("PUT /v1/models/{id}", a.admin(a.updateModel))
 	m.HandleFunc("POST /v1/chatgpt/connect", a.admin(a.startChatGPT))
 	m.HandleFunc("GET /v1/chatgpt/credential-key", a.admin(a.getChatGPTKey))
-	m.HandleFunc("POST /v1/chatgpt/credential-key", a.admin(a.setChatGPTKey))
+	m.HandleFunc("POST /v1/chatgpt/credential-key", a.adminSensitive(a.setChatGPTKey))
 	m.HandleFunc("GET /settings/chatgpt", a.chatGPTSettingsPage)
 	m.HandleFunc("GET /settings/models", a.chatGPTSettingsPage)
 	m.HandleFunc("GET /assets/chatgpt-settings.js", a.chatGPTSettingsScript)
@@ -59,6 +71,7 @@ func newAPI(db *pgxpool.Pool, cfg config.ControlPlane) http.Handler {
 	m.HandleFunc("POST /v1/jobs/{id}/reconcile", a.admin(a.reconcile))
 	m.HandleFunc("POST /v1/events/forgejo", a.forgejoEvent)
 	m.HandleFunc("POST /v1/workers", a.admin(a.createWorker))
+	m.HandleFunc("GET /v1/workers", a.admin(a.listWorkers))
 	m.HandleFunc("POST /v1/workers/enroll", a.enrollWorker)
 	m.HandleFunc("GET /v1/workers/{id}", a.admin(a.getWorker))
 	m.HandleFunc("POST /v1/workers/{id}/{state}", a.admin(a.setWorkerState))
@@ -79,18 +92,76 @@ func (a *api) ready(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) admin(next http.HandlerFunc) http.HandlerFunc {
-	return a.authorize(a.cfg.AdminToken, next)
-}
-func (a *api) authorize(expected string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		auth := r.Header.Get("Authorization")
-		token := strings.TrimPrefix(auth, "Bearer ")
-		if !strings.HasPrefix(auth, "Bearer ") || subtle.ConstantTimeCompare([]byte(token), []byte(expected)) != 1 {
+		if auth := r.Header.Get("Authorization"); auth != "" {
+			token := strings.TrimPrefix(auth, "Bearer ")
+			if a.cfg.AdminToken == "" || !strings.HasPrefix(auth, "Bearer ") || subtle.ConstantTimeCompare([]byte(token), []byte(a.cfg.AdminToken)) != 1 {
+				writeError(w, 401, "unauthorized")
+				return
+			}
+			p := adminPrincipal{Username: "legacy-admin", Legacy: true}
+			next(w, r.WithContext(context.WithValue(r.Context(), adminContextKey{}, p)))
+			return
+		}
+		cookie, err := r.Cookie(adminSessionCookie)
+		if err != nil || cookie.Value == "" {
 			writeError(w, 401, "unauthorized")
 			return
 		}
-		next(w, r)
+		rawHash := sessionHash(cookie.Value)
+		var p adminPrincipal
+		var csrfHash []byte
+		err = a.db.QueryRow(r.Context(), `SELECT s.id,s.user_id,u.username,s.csrf_secret_hash,s.last_reauth_at,u.must_change_password FROM admin_sessions s JOIN admin_users u ON u.id=s.user_id WHERE s.session_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.disabled=false`, rawHash).Scan(&p.SessionID, &p.UserID, &p.Username, &csrfHash, &p.LastReauthAt, &p.MustChangePassword)
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, 401, "unauthorized")
+			return
+		}
+		if err != nil {
+			writeError(w, 500, "storage_error")
+			return
+		}
+		p.SessionHash = rawHash
+		p.CSRFToken = csrfTokenForSession(cookie.Value)
+		stateChanging := r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete
+		if stateChanging {
+			provided := r.Header.Get("X-CSRF-Token")
+			if provided == "" || subtle.ConstantTimeCompare(hashBytes(provided), csrfHash) != 1 {
+				writeError(w, 403, "csrf_required")
+				return
+			}
+		}
+		if p.MustChangePassword && !(r.Method == http.MethodGet && r.URL.Path == "/v1/admin/session") &&
+			!(r.Method == http.MethodPost && (r.URL.Path == "/v1/admin/sign-out" || r.URL.Path == "/v1/admin/reauth" || r.URL.Path == "/v1/admin/password")) {
+			writeError(w, 403, "password_change_required")
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), adminContextKey{}, p)))
 	}
+}
+
+func (a *api) adminSensitive(next http.HandlerFunc) http.HandlerFunc {
+	return a.admin(func(w http.ResponseWriter, r *http.Request) {
+		if !a.requireRecentAuth(w, r) {
+			return
+		}
+		next(w, r)
+	})
+}
+
+func (a *api) requireRecentAuth(w http.ResponseWriter, r *http.Request) bool {
+	p := adminFromContext(r)
+	if p.Legacy {
+		return true
+	}
+	if p.Username == "" {
+		writeError(w, 401, "unauthorized")
+		return false
+	}
+	if time.Since(p.LastReauthAt) > adminReauthWindow {
+		writeError(w, 403, "reauthentication_required")
+		return false
+	}
+	return true
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, dst any) error {

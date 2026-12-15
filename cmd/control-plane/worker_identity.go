@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -48,6 +49,7 @@ func (a *api) createWorker(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
+	a.auditRequest(r, "worker.create", in.ID)
 	writeJSON(w, 201, map[string]string{"id": in.ID, "enrollmentToken": token})
 }
 
@@ -115,6 +117,32 @@ func authenticatedWorkerID(r *http.Request) string {
 	return id
 }
 
+func (a *api) listWorkers(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.db.Query(r.Context(), `SELECT id,state,capabilities,last_seen_at FROM workers ORDER BY id`)
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	defer rows.Close()
+	items := []map[string]any{}
+	for rows.Next() {
+		var id, state string
+		var capabilities json.RawMessage
+		var lastSeen *time.Time
+		if rows.Scan(&id, &state, &capabilities, &lastSeen) != nil {
+			writeError(w, 500, "storage_error")
+			return
+		}
+		items = append(items, map[string]any{"id": id, "state": state, "capabilities": capabilities, "lastSeenAt": lastSeen})
+	}
+	if rows.Err() != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, items)
+}
+
 func (a *api) getWorker(w http.ResponseWriter, r *http.Request) {
 	var id, state string
 	var capabilities json.RawMessage
@@ -136,6 +164,9 @@ func (a *api) setWorkerState(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_state")
 		return
 	}
+	if state == "revoked" && !a.requireRecentAuth(w, r) {
+		return
+	}
 	command, err := a.db.Exec(r.Context(), `UPDATE workers SET state=$2,enrollment_hash=CASE WHEN $2='revoked' THEN NULL ELSE enrollment_hash END,auth_hash=CASE WHEN $2='revoked' THEN NULL ELSE auth_hash END WHERE id=$1 AND state IN ('active','paused')`, r.PathValue("id"), state)
 	if err != nil {
 		writeError(w, 500, "storage_error")
@@ -145,10 +176,14 @@ func (a *api) setWorkerState(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "worker_not_found")
 		return
 	}
+	a.auditRequest(r, "worker.state", r.PathValue("id")+":"+state)
 	writeJSON(w, 200, map[string]string{"id": r.PathValue("id"), "state": state})
 }
 
 func (a *api) rotateWorker(w http.ResponseWriter, r *http.Request) {
+	if !a.requireRecentAuth(w, r) {
+		return
+	}
 	token, hash, err := workerToken()
 	if err != nil {
 		writeError(w, 500, "token_error")
@@ -163,6 +198,7 @@ func (a *api) rotateWorker(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "worker_not_found")
 		return
 	}
+	a.auditRequest(r, "worker.rotate", r.PathValue("id"))
 	writeJSON(w, 200, map[string]string{"id": r.PathValue("id"), "workerToken": token})
 }
 
