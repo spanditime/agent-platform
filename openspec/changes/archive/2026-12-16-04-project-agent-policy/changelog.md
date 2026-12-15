@@ -30,3 +30,7 @@ Material limitations and follow-up:
 - Role secret references and declared tools are validated, stored and pinned in claims; short-lived secret resolution and provider-specific tool enforcement remain follow-on work (secret broker and sandbox/runtime iterations).
 - The worker symlink check evaluates the local checkout; the control-plane completion guard independently evaluates normalized reported paths and does not inspect a remote filesystem.
 - Human Git review of the capability vocabulary, policy schema and protected-path boundary, independent validation and OpenSpec archive/spec sync remain required.
+
+## 2026-12-16 — Archived after human Git merge
+
+- Merged into `main` (PR #6) and synced `role-model-policy` requirements into `openspec/specs/`. Archived as `openspec/changes/archive/2026-12-16-04-project-agent-policy/`.

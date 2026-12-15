@@ -1,6 +1,6 @@
 # Administrator console, bootstrap and recovery
 
-Status: implemented on branch `01-admin-console`, 2026-12-15. PostgreSQL tests cover bootstrap proofs, sessions, CSRF, re-authentication, provisioning, setup status and credential key lifecycle. A live browser session was not exercised manually; the manual browser steps below remain an operator check. Human Git review of the trust boundary and legacy-token transition is still required before archiving the change.
+Status: implemented in iteration `01-admin-console`, merged into `main` and archived as `openspec/changes/archive/2026-12-16-01-admin-console/` on 2026-12-16. PostgreSQL tests cover bootstrap proofs, sessions, CSRF, re-authentication, provisioning, setup status and credential key lifecycle. A live browser session was not exercised manually; the manual browser steps below remain an operator check.
 
 ## First-boot proofs
 

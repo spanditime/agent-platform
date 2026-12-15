@@ -29,3 +29,7 @@ Material limitations / follow-on:
 Scaffolded `11-docker-sandbox-execution` (proposal, `execution-isolation` spec with `REQ-ISO-001`…`REQ-ISO-006`, design, tasks) and re-added `REQ-ISO-*` plus the `11` changeRef to `docs/product/roadmap.yaml` M2.
 
 Scaffolded `12-native-knowledge-model` (proposal, `knowledge-model` and `knowledge-retrieval` specs with `REQ-KNW-001`…`REQ-KNW-005` and `REQ-RET-001`…`REQ-RET-004`, design, tasks) and added the `12` changeRef, `REQ-KNW-*`/`REQ-RET-*` requirements and the `native-knowledge-model`/`knowledge-retrieval` capabilities to `docs/product/roadmap.yaml` M3. Validation re-run: `validate-project.mjs` and `openspec validate --changes` pass.
+
+## 2026-12-16 — Archived after human Git merge
+
+- Direction and roadmap documentation merged into `main` (PR #3); task 5.2 review submission completed and captured here. No behavioral specs were declared (`skip_specs: true`). Archived as `openspec/changes/archive/2026-12-16-10-code-factory-operating-model/`.

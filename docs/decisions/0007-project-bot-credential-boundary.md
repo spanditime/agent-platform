@@ -1,6 +1,6 @@
 # ADR 0007: Project bot credential boundary
 
-Status: implemented in iteration `05-project-bot-credentials`, pending independent human Git review. Date: 2026-12-16.
+Status: implemented in iteration `05-project-bot-credentials`, merged and archived as `openspec/changes/archive/2026-12-16-05-project-bot-credentials/` on 2026-12-16.
 
 ## Context
 

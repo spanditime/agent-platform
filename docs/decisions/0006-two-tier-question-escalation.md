@@ -20,4 +20,4 @@ Route a coding agent's ambiguity first to a product/role model — an agent boun
 
 - **Boundary:** the tier-one model is read-only; escalation is the only path to a human, and it is recorded and deduplicated.
 - **Authority:** an escalation is a question, not an approval; human merge authorization is unchanged.
-- **Evidence:** direction captured in `openspec/changes/10-code-factory-operating-model`; task detail in `08` and `09`.
+- **Evidence:** direction captured in `openspec/changes/archive/2026-12-16-10-code-factory-operating-model`; task detail in `08` and `09`.

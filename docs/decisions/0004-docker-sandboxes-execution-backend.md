@@ -22,4 +22,4 @@ The per-attempt writable allowlist, read-only runtime, default-deny egress, proc
 
 - **Isolation:** per-attempt allowlist, read-only runtime, default-deny egress and fail-closed semantics are preserved from `REQ-ISO-001`…`REQ-ISO-005`, re-declared under the Docker Sandboxes backend in the follow-on iteration.
 - **Portability:** the same in-repo profile is the contract for both modes; the platform does not add a divergent second boundary.
-- **Evidence:** the `sbx` interface verification task is recorded in `openspec/changes/10-code-factory-operating-model`.
+- **Evidence:** the `sbx` interface verification task is recorded in `openspec/changes/archive/2026-12-16-10-code-factory-operating-model`.

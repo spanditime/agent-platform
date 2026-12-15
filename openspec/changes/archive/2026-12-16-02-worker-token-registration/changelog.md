@@ -25,3 +25,7 @@ Material limitations and follow-up:
 - The legacy `auth_hash` and `enrollment_hash` columns remain nullable for forward migration compatibility but are unused and cleared by migration/revocation; no downgrade migration or old-pending-enrollment recovery path is provided beyond recreating those workers.
 - The Nix worker module remains disabled for deployment; its token file must be provisioned privately by the operator.
 - Human Git review of worker identity handling, independent validation and OpenSpec archive/spec sync remain required.
+
+## 2026-12-16 — Archived after human Git merge
+
+- Merged into `main` (PR #5) and synced worker-registration requirement changes into `openspec/specs/worker-registration/spec.md`. Archived as `openspec/changes/archive/2026-12-16-02-worker-token-registration/`.

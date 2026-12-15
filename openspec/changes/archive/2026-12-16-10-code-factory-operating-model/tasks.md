@@ -29,7 +29,7 @@
 ## 5. Verification and handoff
 
 - [x] 5.1 Run `node scripts/validate-project.mjs`, `openspec validate --changes`, and `check-jsonschema` on `project.yaml`; results recorded in `changelog.md`.
-- [ ] 5.2 Submit the documentation, ADR and roadmap changes for human Git review. The agent and platform do not approve or merge their own integration.
+- [x] 5.2 Submit the documentation, ADR and roadmap changes for human Git review. The agent and platform do not approve or merge their own integration.
 
 ## Workflow follow-up
 

@@ -39,9 +39,9 @@ The worker supports the explicitly selected disposable fixture profile only. The
 
 Later proposed routes:
 
-- Worker UUID/token registration, activation and wait-for-active behavior are implemented by `openspec/changes/02-worker-token-registration`; human Git review and archival remain required.
-- Task/spec issues for capability mismatches and protected-path stops are implemented by `openspec/changes/04-project-agent-policy`; human Git review and archival remain required.
-- Project bot API keys and scoped request/push/comment grants are implemented by `openspec/changes/05-project-bot-credentials`; human Git review and archival remain required.
+- Worker UUID/token registration, activation and wait-for-active behavior are implemented and archived as `openspec/changes/archive/2026-12-16-02-worker-token-registration/`.
+- Task/spec issues for capability mismatches and protected-path stops are implemented and archived as `openspec/changes/archive/2026-12-16-04-project-agent-policy/`.
+- Project bot API keys and scoped request/push/comment grants are implemented and archived as `openspec/changes/archive/2026-12-16-05-project-bot-credentials/`.
 - Project/environment secret definitions and short-lived test grants are implemented by `openspec/changes/06-secret-broker`; human Git review and archival remain required.
 - Planning, code-review and spec-review tasks; see `openspec/changes/08-planning-review-agents`.
 - Stable-branch change scanning, active-change/task/blocker projections, delivery-queue status and continuation; see `openspec/changes/06a-change-delivery-queue`.

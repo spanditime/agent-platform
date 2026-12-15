@@ -21,4 +21,4 @@ Define a platform-native, configurable knowledge model — specs, tasks, roadmap
 
 - **Ownership:** the platform owns the schema and indexing; the repository remains authoritative for content (Git is authoritative for integration review and merge status).
 - **Migration:** OpenSpec remains usable during the transition, so no existing spec or change is invalidated.
-- **Evidence:** direction captured in `openspec/changes/10-code-factory-operating-model`.
+- **Evidence:** direction captured in `openspec/changes/archive/2026-12-16-10-code-factory-operating-model`.
