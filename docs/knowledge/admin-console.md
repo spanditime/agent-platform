@@ -43,7 +43,7 @@ Open `http://127.0.0.1:8080/console` locally or through an approved TLS reverse 
 3. Add a provider, add an enabled catalog model, register a project, save a workload mapping and create a worker. Confirm list reads never show API keys, key material or worker tokens.
 4. Reload the page. The session must restore only from the protected cookie; no credential is present in local/session storage, URLs or browser storage. Sign out and confirm the session no longer authorizes API reads.
 
-The server-rendered HTML and scripts are static; the console keeps the CSRF token and password fields in memory only. One-time worker enrollment/rotation tokens are shown once in the DOM after that explicit action and are not stored by the browser. Provider keys and encryption keys are never returned after submission.
+The server-rendered HTML and scripts are static; the console keeps the CSRF token and password fields in memory only. A worker's pre-issued UUID/token is shown once in the DOM after creation or rotation and is not stored by the browser; the operator writes it to the worker's private `0600` token file. Provider keys and encryption keys are never returned after submission.
 
 ## Credential inventory
 
@@ -57,8 +57,7 @@ The server-rendered HTML and scripts are static; the console keeps the CSRF toke
 | Provider API key | AES-GCM ciphertext in PostgreSQL | No | Rotate through provider update |
 | Forgejo service token | Private runtime file or environment | No | Replace file; restart verifier |
 | Forgejo webhook secret | Runtime configuration | No | Must differ from authentication tokens |
-| Worker UUID/enrollment token | UUID in PostgreSQL, token hash only | Enrollment token once | Rotate/revoke |
-| Worker authentication token | SHA-256 hash in PostgreSQL; private worker file | Token once | Rotate/revoke |
+| Worker UUID/token | UUID in PostgreSQL, SHA-256 token hash only | Token once at creation/rotation | Rotate/revoke |
 | Project bot API key | Planned in `05-project-bot-credentials` | Once | Rotate/revoke |
 
 Detectable credential-purpose collisions are rejected at configuration validation, administrator creation/change, provider creation/update and credential-key import. Responses, status endpoints and pages omit secret values; tests scan the admin, setup-status, provider, model, project, mapping, worker, key-status and console responses for every configured secret.
@@ -67,7 +66,7 @@ Detectable credential-purpose collisions are rejected at configuration validatio
 
 - **Locked-out administrator:** with database access, run `printf '%s\n' '<new-password>' | AP_DATABASE_URL=... control-plane recover-admin -username <name>`. The command requires an existing administrator, sets a new Argon2id password, clears disabled/forced-change state, revokes all sessions and writes an `admin.recover` audit record. It does not print the password or create a static token.
 - **Forgotten credential-encryption key:** stored provider and ChatGPT connections are unrecoverable. If connections exist, generation is refused; import a candidate key and the control plane verifies it decrypts every stored connection before writing the key file. Otherwise reconnect providers. An existing private key file is never overwritten.
-- **Lost worker token:** rotate through the console or `POST /v1/workers/{id}/rotate`; the old token stops authenticating immediately.
+- **Lost worker token:** rotate through the console or `POST /v1/workers/{id}/rotate`, write the replacement once to the worker's private token file and restart the worker; the old token stops registering, polling state and claiming immediately. Revocation clears the hash and stops all worker requests.
 - **Console unavailable remotely:** the API remains available; expose the console only through an approved TLS/session reverse proxy and verify `X-Forwarded-Proto: https` cookie behavior there.
 
 ## Skipped checks and limits

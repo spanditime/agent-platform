@@ -24,7 +24,7 @@ func (a *api) proxyGit(w http.ResponseWriter, r *http.Request) {
 	}
 	grantHash, workerHash := sha256.Sum256([]byte(grant)), sha256.Sum256([]byte(worker))
 	var repositoryURL, jobID string
-	err := a.db.QueryRow(r.Context(), `SELECT p.repository_url,j.id FROM attempts a JOIN leases l ON l.attempt_id=a.id AND l.expires_at>now() JOIN jobs j ON j.id=a.job_id JOIN task_definitions t ON t.id=j.task_id AND t.revision=j.task_revision JOIN projects p ON p.id=t.project_id JOIN workers w ON w.id=a.worker_id AND w.state='active' WHERE a.id=$1 AND a.state='running' AND a.git_token_hash=$2 AND w.auth_hash=$3`, r.PathValue("id"), grantHash[:], workerHash[:]).Scan(&repositoryURL, &jobID)
+	err := a.db.QueryRow(r.Context(), `SELECT p.repository_url,j.id FROM attempts a JOIN leases l ON l.attempt_id=a.id AND l.expires_at>now() JOIN jobs j ON j.id=a.job_id JOIN task_definitions t ON t.id=j.task_id AND t.revision=j.task_revision JOIN projects p ON p.id=t.project_id JOIN workers w ON w.id=a.worker_id AND w.state='active' WHERE a.id=$1 AND a.state='running' AND a.git_token_hash=$2 AND w.token_hash=$3`, r.PathValue("id"), grantHash[:], workerHash[:]).Scan(&repositoryURL, &jobID)
 	if err != nil {
 		writeError(w, 403, "git_grant_unavailable")
 		return

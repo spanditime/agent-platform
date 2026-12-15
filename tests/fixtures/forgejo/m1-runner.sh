@@ -5,7 +5,7 @@ fixture_dir="$(mktemp -d /tmp/agent-platform-forgejo-runner.XXXXXX)"
 port="$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
 password="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 secret="$(od -An -N20 -tx1 /dev/urandom | tr -d ' \n')"
-cleanup() { kill "${mock_pid:-}" "${control_pid:-}" "${runner_pid:-}" "${server_pid:-}" 2>/dev/null || true; wait "${mock_pid:-}" "${control_pid:-}" "${runner_pid:-}" "${server_pid:-}" 2>/dev/null || true; if [[ -f "$fixture_dir/pgdata/postmaster.pid" ]]; then pg_ctl -D "$fixture_dir/pgdata" -m immediate stop >/dev/null 2>&1 || true; fi; rm -rf "$fixture_dir"; }
+cleanup() { kill "${mock_pid:-}" "${control_pid:-}" "${runner_pid:-}" "${server_pid:-}" "${worker_pid:-}" 2>/dev/null || true; wait "${mock_pid:-}" "${control_pid:-}" "${runner_pid:-}" "${server_pid:-}" "${worker_pid:-}" 2>/dev/null || true; if [[ -f "$fixture_dir/pgdata/postmaster.pid" ]]; then pg_ctl -D "$fixture_dir/pgdata" -m immediate stop >/dev/null 2>&1 || true; fi; rm -rf "$fixture_dir"; }
 trap cleanup EXIT
 mkdir -p "$fixture_dir/log" "$fixture_dir/repos"
 cat > "$fixture_dir/app.ini" <<INI
@@ -143,9 +143,26 @@ job_id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.arg
 curl -fsS -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d "{\"id\":\"fixture-provider\",\"baseUrl\":\"http://127.0.0.1:$mock_port\",\"apiKey\":\"fixture-provider-key\",\"enabled\":true}" "$api/providers" >/dev/null
 curl -fsS -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{"id":"fixture-model","providerId":"fixture-provider","modelSlug":"fixture-coder","enabled":true}' "$api/models" >/dev/null
 curl -fsS -X PUT -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{"modelId":"fixture-model"}' "$api/projects/fixture/models/development" >/dev/null
-curl -fsS -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{"id":"fixture-worker"}' "$api/workers" >"$fixture_dir/enrollment.json"
-enrollment_token="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).enrollmentToken)' "$fixture_dir/enrollment.json")"
-AP_CONTROL_PLANE_URL="http://127.0.0.1:$control_port" AP_WORKER_ID=fixture-worker AP_EXECUTION_PROFILE=disposable-fixture AP_WORKER_ENROLLMENT_TOKEN="$enrollment_token" AP_WORKER_CREDENTIAL_FILE="$fixture_dir/worker-token" timeout 180s "$fixture_dir/agent-worker" >"$fixture_dir/worker.log" 2>&1 || { cat "$fixture_dir/worker.log" "$fixture_dir/control.log" >&2; exit 1; }
+curl -fsS -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{}' "$api/workers" >"$fixture_dir/worker.json"
+worker_id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).id)' "$fixture_dir/worker.json")"
+worker_token="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).workerToken)' "$fixture_dir/worker.json")"
+install -m 600 /dev/null "$fixture_dir/worker-token"
+printf '%s\n' "$worker_token" > "$fixture_dir/worker-token"
+AP_CONTROL_PLANE_URL="http://127.0.0.1:$control_port" AP_WORKER_ID="$worker_id" AP_EXECUTION_PROFILE=disposable-fixture AP_WORKER_TOKEN_FILE="$fixture_dir/worker-token" timeout 180s "$fixture_dir/agent-worker" >"$fixture_dir/worker.log" 2>&1 &
+worker_pid=$!
+for _ in $(seq 1 100); do
+  registered_capability="$(psql -X -A -t -h "$fixture_dir" -p 55435 -d postgres -c "SELECT capabilities->>'runtime' FROM workers WHERE id='$worker_id'")"
+  if [[ "$registered_capability" == "opencode" ]]; then break; fi
+  sleep 0.1
+done
+if [[ "$registered_capability" != "opencode" ]]; then cat "$fixture_dir/worker.log" "$fixture_dir/control.log" >&2; echo 'Worker did not register capabilities while pending' >&2; exit 1; fi
+sleep 0.3
+if ! kill -0 "$worker_pid" 2>/dev/null; then cat "$fixture_dir/worker.log" "$fixture_dir/control.log" >&2; echo 'Pending worker exited instead of waiting for activation' >&2; exit 1; fi
+pending_attempts="$(psql -X -A -t -h "$fixture_dir" -p 55435 -d postgres -c "SELECT count(*) FROM attempts WHERE worker_id='$worker_id'")"
+if [[ "$pending_attempts" != "0" ]]; then echo 'Pending worker claimed before activation' >&2; exit 1; fi
+curl -fsS -X POST -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{}' "$api/workers/$worker_id/active" >/dev/null
+wait "$worker_pid" || { cat "$fixture_dir/worker.log" "$fixture_dir/control.log" >&2; exit 1; }
+worker_pid=""
 attempt_id="$(psql -X -A -t -h "$fixture_dir" -p 55435 -d postgres -c "SELECT id FROM attempts WHERE job_id='$job_id' AND state='completed'")"
 head_sha="$(psql -X -A -t -h "$fixture_dir" -p 55435 -d postgres -c "SELECT result->>'headCommit' FROM attempts WHERE id='$attempt_id'")"
 if [[ -z "$attempt_id" || ! "$head_sha" =~ ^[0-9a-f]{40}$ ]]; then cat "$fixture_dir/worker.log" >&2; echo 'Worker did not complete with a commit' >&2; exit 1; fi
@@ -153,8 +170,7 @@ git -C "$fixture_dir/checkout" fetch -q "http://fixture:$password@127.0.0.1:$por
 if [[ "$(git -C "$fixture_dir/checkout" rev-parse FETCH_HEAD)" != "$head_sha" ]]; then echo 'Worker pushed head mismatch' >&2; exit 1; fi
 if [[ "$(git -C "$fixture_dir/checkout" show "FETCH_HEAD:agent-result.txt")" != 'agent-produced' ]]; then echo 'Worker branch lacks agent edit' >&2; exit 1; fi
 if [[ "$(git -C "$fixture_dir/checkout" show -s --format='%an <%ae>|%cn <%ce>' FETCH_HEAD)" != 'Agent Platform Service <agent-service@example.invalid>|Agent Platform Service <agent-service@example.invalid>' ]]; then echo 'Worker commit identity mismatch' >&2; exit 1; fi
-worker_token="$(cat "$fixture_dir/worker-token")"
-for secret in "$enrollment_token" "$worker_token" "$(cat "$fixture_dir/service-token")" fixture-provider-key; do
+for secret in "$worker_token" "$(cat "$fixture_dir/service-token")" fixture-provider-key; do
   if rg -Fq "$secret" "$fixture_dir/worker.log" "$fixture_dir/control.log"; then echo 'Credential leaked into M1 logs' >&2; exit 1; fi
   if psql -X -A -t -h "$fixture_dir" -p 55435 -d postgres -c "SELECT coalesce(string_agg(result::text, ''), '') FROM attempts" | rg -Fq "$secret"; then echo 'Credential leaked into M1 attempt result' >&2; exit 1; fi
   if git -C "$fixture_dir/checkout" config --local --list | rg -Fq "$secret"; then echo 'Credential leaked into Git config' >&2; exit 1; fi

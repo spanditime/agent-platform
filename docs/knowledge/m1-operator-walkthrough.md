@@ -94,28 +94,36 @@ curl -fsS -H 'Authorization: Bearer fixture-admin' -H 'Content-Type: application
 
 The task response contains one `jobId`. `bootstrap: true` marks M1 bootstrap submission; it is not the M2 continuous scheduler.
 
-## 7. Enroll the worker
+## 7. Create and activate the worker
 
 ```bash
 curl -fsS -H 'Authorization: Bearer fixture-admin' -H 'Content-Type: application/json' \
-  -d '{"id":"fixture-worker"}' http://127.0.0.1:8080/v1/workers
+  -d '{}' http://127.0.0.1:8080/v1/workers
 ```
 
-The response returns the one-time `enrollmentToken`. Write it to a private runtime file and start the worker with that file; the worker writes its distinct per-worker token to `AP_WORKER_CREDENTIAL_FILE` and reuses it after restart.
+The response contains a generated worker UUID (`id`), state `pending` and the one-time `workerToken`. Write the UUID to `AP_WORKER_ID` and the token to a private `0600` token file. The worker never creates or prints token material.
 
 ```bash
 go build -o "$fixture_dir/agent-worker" ./cmd/agent-worker
-install -m 600 /dev/null "$fixture_dir/enrollment-token"
-printf '%s\n' '<enrollmentToken>' > "$fixture_dir/enrollment-token"
+install -m 600 /dev/null "$fixture_dir/worker-token"
+printf '%s\n' '<workerToken>' > "$fixture_dir/worker-token"
 AP_CONTROL_PLANE_URL=http://127.0.0.1:8080 \
-AP_WORKER_ID=fixture-worker \
+AP_WORKER_ID='<worker-uuid>' \
 AP_EXECUTION_PROFILE=disposable-fixture \
-AP_WORKER_ENROLLMENT_TOKEN="$(cat "$fixture_dir/enrollment-token")" \
-AP_WORKER_CREDENTIAL_FILE="$fixture_dir/worker-token" \
+AP_WORKER_TOKEN_FILE="$fixture_dir/worker-token" \
 "$fixture_dir/agent-worker"
 ```
 
-Only the enrolled worker identity can claim. Heartbeat and completion require the attempt owner and fencing token. Use `POST /v1/workers/{id}/paused`, `POST /v1/workers/{id}/active`, `POST /v1/workers/{id}/rotate` and `POST /v1/workers/{id}/revoked` to pause, resume, rotate or revoke the identity.
+While pending or paused the worker registers its validated capabilities through `POST /v1/workers/{worker-uuid}/register`, polls `GET /v1/workers/{worker-uuid}/state` with bounded exponential backoff and jitter, preserves its token file, and issues no claim. Activate it from another shell (or the console) and the worker observes `active` and begins claiming:
+
+```bash
+curl -fsS -X POST -H 'Authorization: Bearer fixture-admin' -H 'Content-Type: application/json' \
+  -d '{}' http://127.0.0.1:8080/v1/workers/<worker-uuid>/active
+```
+
+Only the active worker identity can claim. Heartbeat and completion require the attempt owner and fencing token. Use `POST /v1/workers/{id}/paused`, `POST /v1/workers/{id}/active`, `POST /v1/workers/{id}/rotate` and `POST /v1/workers/{id}/revoked` to pause, resume, rotate or revoke the identity. Rotation invalidates the old token and returns the replacement once; write it to the token file and restart the worker. Revocation clears the token hash so registration, state polling, claims, heartbeat and completion fail.
+
+The previous two-step enrollment flow (`POST /v1/workers/enroll`, `AP_WORKER_ENROLLMENT_TOKEN`, a separate enrollment credential and any join-request/approval channel) is removed. Migration `000006_worker_tokens` carries existing active/paused worker token hashes forward and revokes legacy pending enrollment rows that have no pre-issued token; recreate those pending workers with the UUID/token flow. The worker still accepts `AP_WORKER_CREDENTIAL_FILE` as an alias for `AP_WORKER_TOKEN_FILE` when reading an existing private file.
 
 ## 8. Join Forgejo and the Actions Runner
 
@@ -131,7 +139,7 @@ It performs the following verified sequence:
 - Creates a non-admin Forgejo user `agent-service` and a repository-scoped `write:repository` access token. The token is written to a private file and loaded through `AP_FORGEJO_AUTHORIZATION_FILE`; it is never printed or placed in Git.
 - Verifies that the same service identity can clone, fetch, pull and push a feature branch, that it cannot reach site administration, and that a direct push to protected `main` is rejected. It can create PRs through the Forgejo API.
 - Sets `AP_FORGEJO_COMMIT_NAME` and `AP_FORGEJO_COMMIT_EMAIL` to the service identity. A local commit is not authenticated by a token, so these fields are set explicitly and checked independently.
-- Enrolls the worker, claims the task, clones the exact baseline through the control-plane `/v1/git/{attempt}/...` broker, runs project-pinned OpenCode 2.4.1, commits, and pushes `ap-<jobId>`.
+- Creates the worker pending, waits until it registers capabilities, verifies it cannot claim before activation, activates it, then claims the task, clones the exact baseline through the control-plane `/v1/git/{attempt}/...` broker, runs project-pinned OpenCode 2.4.1, commits, and pushes `ap-<jobId>`.
 - Rejects wrong worker, wrong repository, expired lease and protected-branch broker requests. The worker receives only the attempt grant; the long-lived service token stays in the control plane.
 
 The fixture prints a final redacted `M1 evidence:` line without tokens.

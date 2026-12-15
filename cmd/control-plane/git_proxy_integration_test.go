@@ -46,7 +46,7 @@ func TestPostgresGitProxyUsesServiceCredential(t *testing.T) {
 		{`INSERT INTO projects(id,repository_url,credential_ref,stable_branch,source_revision) VALUES('git-proxy-project',$1,'fixture','main',$2)`, []any{upstream.URL + "/owner/repo.git", strings.Repeat("a", 40)}},
 		{`INSERT INTO task_definitions(id,revision,project_id,source_commit,definition,approved_at) VALUES('git-proxy-task',1,'git-proxy-project',$1,'{}',now())`, []any{strings.Repeat("a", 40)}},
 		{`INSERT INTO jobs(id,task_id,task_revision,execution_state,integration_state) VALUES('git-proxy-job','git-proxy-task',1,'running','blocked')`, nil},
-		{`INSERT INTO workers(id,capabilities,state,auth_hash) VALUES('git-proxy-worker','{}','active',$1)`, []any{workerHash[:]}},
+		{`INSERT INTO workers(id,capabilities,state,token_hash) VALUES('git-proxy-worker','{}','active',$1)`, []any{workerHash[:]}},
 		{`INSERT INTO attempts(id,job_id,worker_id,fencing_token,state,baseline_commit,policy_revision,config_revision,git_token_hash) VALUES('git-proxy-attempt','git-proxy-job','git-proxy-worker',1,'running',$1,'fixture','fixture',$2)`, []any{strings.Repeat("a", 40), gitHash[:]}},
 		{`INSERT INTO leases(job_id,attempt_id,fencing_token,expires_at) VALUES('git-proxy-job','git-proxy-attempt',1,now()+interval '1 minute')`, nil},
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	mathrand "math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
@@ -71,21 +72,40 @@ func validateClaim(job claim) error {
 	return nil
 }
 
+type apiError struct {
+	Status int
+	Code   string
+	Body   string
+}
+
+func (e *apiError) Error() string {
+	if e.Body != "" {
+		return fmt.Sprintf("API %d: %s", e.Status, e.Body)
+	}
+	return fmt.Sprintf("API %d", e.Status)
+}
+
 type client struct {
 	base, token string
 	http        *http.Client
 }
 
-func (c client) post(ctx context.Context, path string, body any, output any) (int, error) {
-	data, err := json.Marshal(body)
+func (c client) request(ctx context.Context, method, path string, body any, output any) (int, error) {
+	var reader io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return 0, err
+		}
+		reader = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, reader)
 	if err != nil {
 		return 0, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, bytes.NewReader(data))
-	if err != nil {
-		return 0, err
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -94,7 +114,15 @@ func (c client) post(ctx context.Context, path string, body any, output any) (in
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		limited, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return resp.StatusCode, fmt.Errorf("API %d: %s", resp.StatusCode, strings.TrimSpace(string(limited)))
+		text := strings.TrimSpace(string(limited))
+		code := ""
+		var failure struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(limited, &failure) == nil {
+			code = failure.Error
+		}
+		return resp.StatusCode, &apiError{Status: resp.StatusCode, Code: code, Body: text}
 	}
 	if output != nil && resp.StatusCode != 204 {
 		if err := json.NewDecoder(resp.Body).Decode(output); err != nil {
@@ -103,91 +131,285 @@ func (c client) post(ctx context.Context, path string, body any, output any) (in
 	}
 	return resp.StatusCode, nil
 }
-func run(ctx context.Context) error {
+
+func (c client) post(ctx context.Context, path string, body any, output any) (int, error) {
+	return c.request(ctx, http.MethodPost, path, body, output)
+}
+
+func (c client) get(ctx context.Context, path string, output any) (int, error) {
+	return c.request(ctx, http.MethodGet, path, nil, output)
+}
+
+func transientError(status int, err error) bool {
+	var apiErr *apiError
+	if errors.As(err, &apiErr) {
+		return apiErr.Status == 429 || apiErr.Status >= 500
+	}
+	return status == 0 || status == 429 || status >= 500
+}
+
+type workerConfig struct {
+	baseURL   string
+	workerID  string
+	tokenFile string
+}
+
+var workerUUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func loadWorkerConfig() (workerConfig, error) {
 	if os.Getenv("AP_EXECUTION_PROFILE") != "disposable-fixture" {
-		return errors.New("approved execution profile unavailable; only disposable-fixture is supported")
+		return workerConfig{}, errors.New("approved execution profile unavailable; only disposable-fixture is supported")
 	}
 	base := os.Getenv("AP_CONTROL_PLANE_URL")
 	parsed, err := url.Parse(base)
 	if err != nil || parsed.Scheme != "http" || (parsed.Hostname() != "127.0.0.1" && parsed.Hostname() != "localhost") {
-		return errors.New("disposable fixture requires loopback control-plane URL")
+		return workerConfig{}, errors.New("disposable fixture requires loopback control-plane URL")
 	}
 	workerID := os.Getenv("AP_WORKER_ID")
-	var token string
-	if workerID == "" {
-		return errors.New("AP_WORKER_ID required")
+	if workerID == "" || !workerUUIDPattern.MatchString(workerID) {
+		return workerConfig{}, errors.New("AP_WORKER_ID must be a worker UUID")
 	}
-	credentialFile := os.Getenv("AP_WORKER_CREDENTIAL_FILE")
-	if credentialFile != "" {
-		if info, statErr := os.Stat(credentialFile); statErr == nil {
-			if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-				return errors.New("worker credential file must be regular and private")
-			}
-			data, readErr := os.ReadFile(credentialFile)
-			if readErr != nil {
-				return readErr
-			}
-			token = strings.TrimSpace(string(data))
-		} else if !os.IsNotExist(statErr) {
-			return statErr
-		}
+	tokenFile := os.Getenv("AP_WORKER_TOKEN_FILE")
+	if tokenFile == "" {
+		tokenFile = os.Getenv("AP_WORKER_CREDENTIAL_FILE")
 	}
-	if token == "" && os.Getenv("AP_WORKER_ENROLLMENT_TOKEN") != "" {
-		if credentialFile == "" {
-			return errors.New("AP_WORKER_CREDENTIAL_FILE required for enrollment")
-		}
-		bootstrap := client{base: strings.TrimRight(base, "/"), http: &http.Client{Timeout: 15 * time.Second}}
-		var enrolled struct {
-			WorkerToken string `json:"workerToken"`
-		}
-		_, err = bootstrap.post(ctx, "/v1/workers/enroll", map[string]any{"id": workerID, "enrollmentToken": os.Getenv("AP_WORKER_ENROLLMENT_TOKEN"), "capabilities": map[string]string{"runtime": "opencode", "environment": "nix-flake", "profile": "disposable-fixture"}}, &enrolled)
-		if err != nil {
-			return err
-		}
-		if len(enrolled.WorkerToken) != 64 {
-			return errors.New("invalid enrollment response")
-		}
-		if err = saveWorkerToken(credentialFile, enrolled.WorkerToken); err != nil {
-			return err
-		}
-		token = enrolled.WorkerToken
+	if tokenFile == "" {
+		return workerConfig{}, errors.New("AP_WORKER_TOKEN_FILE required")
 	}
-	if token == "" {
-		return errors.New("worker credential unavailable")
-	}
-	c := client{base: strings.TrimRight(base, "/"), token: token, http: &http.Client{Timeout: 15 * time.Second}}
-	var job claim
-	status, err := c.post(ctx, "/v1/workers/"+url.PathEscape(workerID)+"/claim", map[string]any{}, &job)
-	if err != nil {
-		return err
-	}
-	if status == 204 {
-		return nil
-	}
-	return executeClaim(ctx, c, job)
+	return workerConfig{baseURL: strings.TrimRight(base, "/"), workerID: workerID, tokenFile: tokenFile}, nil
 }
 
-func saveWorkerToken(path, token string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
+func readWorkerToken(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", fmt.Errorf("worker token file unavailable: %w", err)
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".worker-token-")
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return "", errors.New("worker token file must be regular and private")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("worker token file unreadable: %w", err)
+	}
+	token := strings.TrimSpace(string(data))
+	if !claimHex.MatchString(token) {
+		return "", errors.New("worker token file contains an invalid token")
+	}
+	return token, nil
+}
+
+var (
+	errWorkerRevoked  = errors.New("worker revoked")
+	errWorkerInactive = errors.New("worker not active")
+	errTransient      = errors.New("transient control-plane error")
+)
+
+type workerRunner struct {
+	cfg       workerConfig
+	client    client
+	baseDelay time.Duration
+	maxDelay  time.Duration
+	sleep     func(context.Context, time.Duration) error
+	randFloat func() float64
+}
+
+func sleepContext(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (r *workerRunner) delay(attempt int) time.Duration {
+	base := r.baseDelay
+	if base <= 0 {
+		base = 250 * time.Millisecond
+	}
+	maximum := r.maxDelay
+	if maximum <= 0 {
+		maximum = 5 * time.Second
+	}
+	if maximum < base {
+		maximum = base
+	}
+	exponent := attempt - 1
+	if exponent < 0 {
+		exponent = 0
+	}
+	if exponent > 30 {
+		exponent = 30
+	}
+	delay := base << exponent
+	if delay <= 0 || delay > maximum {
+		delay = maximum
+	}
+	random := r.randFloat
+	if random == nil {
+		random = mathrand.Float64
+	}
+	jitter := 0.5 + 0.5*random()
+	return time.Duration(float64(delay) * jitter)
+}
+
+func (r *workerRunner) wait(ctx context.Context, attempt int) error {
+	sleeper := r.sleep
+	if sleeper == nil {
+		sleeper = sleepContext
+	}
+	return sleeper(ctx, r.delay(attempt))
+}
+
+func (r *workerRunner) register(ctx context.Context) (string, error) {
+	path := "/v1/workers/" + url.PathEscape(r.cfg.workerID) + "/register"
+	capabilities := map[string]string{"runtime": "opencode", "environment": "nix-flake", "profile": "disposable-fixture"}
+	for attempt := 1; ; attempt++ {
+		var response struct {
+			State string `json:"state"`
+		}
+		status, err := r.client.post(ctx, path, map[string]any{"capabilities": capabilities}, &response)
+		if err == nil {
+			if response.State == "" {
+				return "", errors.New("registration response omitted worker state")
+			}
+			return response.State, nil
+		}
+		var apiErr *apiError
+		if errors.As(err, &apiErr) && (apiErr.Status == http.StatusUnauthorized || apiErr.Status == http.StatusForbidden) {
+			return "", errWorkerRevoked
+		}
+		if !transientError(status, err) {
+			return "", err
+		}
+		if err := r.wait(ctx, attempt); err != nil {
+			return "", err
+		}
+	}
+}
+
+func (r *workerRunner) pollState(ctx context.Context) (string, error) {
+	var response struct {
+		State string `json:"state"`
+	}
+	status, err := r.client.get(ctx, "/v1/workers/"+url.PathEscape(r.cfg.workerID)+"/state", &response)
+	if err != nil {
+		var apiErr *apiError
+		if errors.As(err, &apiErr) && (apiErr.Status == http.StatusUnauthorized || apiErr.Status == http.StatusForbidden) {
+			return "", errWorkerRevoked
+		}
+		if transientError(status, err) {
+			return "", errTransient
+		}
+		return "", err
+	}
+	if response.State == "" {
+		return "", errors.New("worker state response omitted state")
+	}
+	return response.State, nil
+}
+
+func (r *workerRunner) claimOnce(ctx context.Context) error {
+	path := "/v1/workers/" + url.PathEscape(r.cfg.workerID) + "/claim"
+	for attempt := 1; ; attempt++ {
+		var job claim
+		status, err := r.client.post(ctx, path, map[string]any{}, &job)
+		if err == nil {
+			if status == http.StatusNoContent {
+				return nil
+			}
+			return executeClaim(ctx, r.client, job)
+		}
+		var apiErr *apiError
+		if errors.As(err, &apiErr) {
+			switch apiErr.Status {
+			case http.StatusUnauthorized, http.StatusForbidden:
+				return errWorkerRevoked
+			case http.StatusConflict:
+				if apiErr.Code == "worker_not_active" {
+					return errWorkerInactive
+				}
+				return err
+			}
+		}
+		if !transientError(status, err) {
+			return err
+		}
+		if err := r.wait(ctx, attempt); err != nil {
+			return err
+		}
+	}
+}
+
+func (r *workerRunner) run(ctx context.Context) error {
+	state, err := r.register(ctx)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
-	if err = file.Chmod(0600); err != nil {
-		file.Close()
+	attempt := 1
+	for {
+		switch state {
+		case "active":
+			err := r.claimOnce(ctx)
+			if err == nil {
+				return nil
+			}
+			if !errors.Is(err, errWorkerInactive) {
+				return err
+			}
+			if err := r.wait(ctx, attempt); err != nil {
+				return err
+			}
+			attempt++
+			next, err := r.pollState(ctx)
+			if errors.Is(err, errTransient) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			state = next
+			if state == "active" {
+				attempt = 1
+			}
+		case "pending", "paused":
+			if err := r.wait(ctx, attempt); err != nil {
+				return err
+			}
+			attempt++
+			next, err := r.pollState(ctx)
+			if errors.Is(err, errTransient) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			state = next
+			if state == "active" {
+				attempt = 1
+			}
+		case "revoked":
+			return errWorkerRevoked
+		default:
+			return fmt.Errorf("unexpected worker state %q", state)
+		}
+	}
+}
+
+func run(ctx context.Context) error {
+	cfg, err := loadWorkerConfig()
+	if err != nil {
 		return err
 	}
-	if _, err = file.WriteString(token + "\n"); err != nil {
-		file.Close()
+	token, err := readWorkerToken(cfg.tokenFile)
+	if err != nil {
 		return err
 	}
-	if err = file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
+	c := client{base: cfg.baseURL, token: token, http: &http.Client{Timeout: 15 * time.Second}}
+	runner := workerRunner{cfg: cfg, client: c}
+	return runner.run(ctx)
 }
 
 func executeClaim(ctx context.Context, c client, job claim) error {
