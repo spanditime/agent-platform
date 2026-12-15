@@ -137,6 +137,29 @@
     </section>
 
     <section>
+      <h2>Project bots</h2>
+      <div class="row">
+        <div><label for="bot-id">Bot ID (leave blank to generate)</label><input id="bot-id" autocomplete="off"></div>
+        <div><label for="bot-project">Project ID</label><input id="bot-project" autocomplete="off"></div>
+      </div>
+      <div class="row">
+        <div><label for="bot-forgejo-user">Dedicated Forgejo bot user</label><input id="bot-forgejo-user" autocomplete="off"></div>
+        <div><label for="bot-branch-pattern">Branch pattern (ends with *)</label><input id="bot-branch-pattern" autocomplete="off" placeholder="bot/*"></div>
+      </div>
+      <label for="bot-forgejo-token">Forgejo bot-user token (stored encrypted, never shown again)</label>
+      <input id="bot-forgejo-token" type="password" autocomplete="off" spellcheck="false">
+      <label for="bot-scopes">Scopes (comma separated: request:create, branch:push, comment:write, review:read)</label>
+      <input id="bot-scopes" autocomplete="off" value="request:create, branch:push, comment:write, review:read">
+      <button id="create-bot" type="button">Create bot</button>
+      <button id="load-bot" type="button">View bot metadata</button>
+      <button id="rotate-bot" type="button">Rotate key</button>
+      <button id="revoke-bot" type="button">Revoke bot</button>
+      <button id="load-bot-audit" type="button">Load recent actions</button>
+      <div id="bot-list" class="status">Not loaded.</div>
+      <div id="bot-metadata" class="status">No bot selected.</div>
+      <div id="bot-audit" class="status">No bot actions loaded.</div>
+      <p class="hint">The bot API key is displayed once after creation or rotation. The Forgejo bot-user token is never returned.</p>
+      <pre id="bot-once" class="hidden"></pre>
       <h2>Open task and spec issues</h2>
       <p class="hint">Capability mismatches and protected-path stops remain open until an authorized human resolves them.</p>
       <div id="issue-list" class="status">Not loaded.</div>

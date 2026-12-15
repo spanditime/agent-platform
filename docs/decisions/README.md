@@ -7,7 +7,7 @@ The baseline selects a modular Go application, PostgreSQL, Forgejo, OpenCode, n8
 1. First-boot administrator trust and session model: loopback setup versus a one-time bootstrap secret, cookie/CSRF/TLS details, password policy and recovery.
 2. Project agent policy schema: `.agent-platform/agents.yml` fields, relation to `.agents/roles`, and how repository hooks are trusted.
 3. Model capability vocabulary and protected-path enforcement: fixed names, allowed write scopes and where the control plane rejects a mismatched claim.
-4. Bot credential boundary: one bot per project, Forgejo scopes, grant TTLs and human-comment distinction.
+4. Bot credential boundary (resolved by [ADR 0007](0007-project-bot-credential-boundary.md)): one bot per project, Forgejo scopes, grant TTLs and human-comment distinction.
 5. Secret broker backend and grant format: local encrypted storage versus SOPS/Vault, agent isolation and redaction.
 6. Docker Sandboxes execution backend (resolved, ADR 0004): verify the `sbx` runtime interface and define the per-attempt sandbox profile schema (writable allowlist, read-only runtime, default-deny egress).
 7. Comment trigger grammar: authorized actors, deduplication, `/explain`/`/review` behavior and loop prevention.

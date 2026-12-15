@@ -38,7 +38,7 @@ func openAdminTestDB(t *testing.T) (*pgxpool.Pool, context.Context) {
 
 func resetAdminTestTables(t *testing.T, db *pgxpool.Pool) {
 	t.Helper()
-	_, err := db.Exec(context.Background(), `TRUNCATE TABLE admin_audit,admin_sessions,admin_users,bootstrap_state,event_inbox,event_outbox,approvals,validation_runs,pull_request_links,leases,attempts,jobs,task_definitions,project_model_mappings,model_catalog,chatgpt_connections,api_providers,workers,projects RESTART IDENTITY CASCADE`)
+	_, err := db.Exec(context.Background(), `TRUNCATE TABLE admin_audit,admin_sessions,admin_users,bootstrap_state,event_inbox,event_outbox,approvals,validation_runs,pull_request_links,leases,attempts,jobs,task_definitions,project_model_mappings,model_catalog,chatgpt_connections,api_providers,workers,projects,bot_audit,bot_git_grants,bot_api_keys,bot_forgejo_credentials,project_bots RESTART IDENTITY CASCADE`)
 	if err != nil {
 		t.Fatalf("reset tables: %v", err)
 	}

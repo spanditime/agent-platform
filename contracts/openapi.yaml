@@ -29,6 +29,14 @@ components:
       type: http
       scheme: bearer
       description: Attempt-scoped proxy grant returned in a claim
+    botBearer:
+      type: http
+      scheme: bearer
+      description: Project bot API key returned once at creation or rotation; limited to explicit request/push/comment/review scopes
+    botGitGrant:
+      type: http
+      scheme: bearer
+      description: Short-lived bot Git grant returned by POST /v1/projects/{id}/bot/push-grants
     forgejoSignature:
       type: apiKey
       in: header
@@ -141,6 +149,41 @@ components:
         branch: {type: string}
         headCommit: {type: string, pattern: '^[0-9a-f]{40,64}$'}
         title: {type: string}
+    BotCreate:
+      type: object
+      required: [projectId, forgejoUser, forgejoToken, scopes]
+      properties:
+        id: {type: string}
+        projectId: {type: string}
+        forgejoUser: {type: string}
+        forgejoToken: {type: string, description: Dedicated Forgejo bot-user token; stored encrypted and never returned}
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {type: string, enum: [request:create, branch:push, comment:write, review:read]}
+        branchPattern: {type: string, description: Feature branch pattern ending in '*'}
+        expiresAt: {type: string, format: date-time}
+    BotRequest:
+      type: object
+      required: [branch, headCommit, title]
+      properties:
+        branch: {type: string}
+        headCommit: {type: string, pattern: '^[0-9a-f]{40,64}$'}
+        title: {type: string}
+    BotPushGrant:
+      type: object
+      required: [branch]
+      properties:
+        branch: {type: string}
+        ttlSeconds: {type: integer, minimum: 1, maximum: 900}
+    BotComment:
+      type: object
+      required: [number, body]
+      properties:
+        targetType: {type: string, enum: [pull, issue]}
+        number: {type: integer, minimum: 1}
+        body: {type: string}
 paths:
   /console:
     get:
@@ -688,6 +731,117 @@ paths:
         '404': {description: Publication missing}
         '409': {description: Protection unverified}
         '502': {description: Forgejo observation failed}
+  /v1/bots:
+    get:
+      operationId: listProjectBots
+      security: [{adminBearer: []}, {adminSession: []}]
+      responses:
+        '200': {description: Bot metadata without API keys or Forgejo tokens}
+        '401': {description: Unauthorized}
+    post:
+      operationId: createProjectBot
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BotCreate'}}}}
+      responses:
+        '201': {description: Bot created and one-time API key returned; Forgejo bot token remains encrypted}
+        '400': {description: Invalid bot, project, Forgejo user/token, scope or branch pattern}
+        '401': {description: Unauthorized}
+        '403': {description: Missing CSRF proof or stale re-authentication}
+        '409': {description: Bot ID already exists}
+  /v1/bots/{id}:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: getProjectBot
+      security: [{adminBearer: []}, {adminSession: []}]
+      responses:
+        '200': {description: Bot project, Forgejo user, scopes, state and last-used metadata without secret material}
+        '404': {description: Bot not found}
+  /v1/bots/{id}/rotate:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: rotateProjectBotKey
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      responses:
+        '200': {description: Replacement API key shown once and old key invalidated immediately}
+        '403': {description: Missing CSRF proof or stale re-authentication}
+        '404': {description: Bot not found}
+        '409': {description: Bot revoked or no active key}
+  /v1/bots/{id}/revoke:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: revokeProjectBot
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      responses:
+        '200': {description: Bot and all its keys revoked immediately}
+        '403': {description: Missing CSRF proof or stale re-authentication}
+        '404': {description: Bot not found}
+  /v1/bots/{id}/audit:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: listProjectBotAudit
+      security: [{adminBearer: []}, {adminSession: []}]
+      responses:
+        '200': {description: Recent bot authentication and action audit records without key material}
+        '404': {description: Bot not found}
+  /v1/projects/{id}/bot/requests:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: createBotDraftRequest
+      security: [{botBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BotRequest'}}}}
+      responses:
+        '201': {description: Draft pull request created under the dedicated Forgejo bot user}
+        '200': {description: Existing matching draft request returned}
+        '403': {description: Wrong project, missing scope or disallowed branch}
+        '502': {description: Forgejo request failed}
+  /v1/projects/{id}/bot/push-grants:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: issueBotPushGrant
+      security: [{botBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BotPushGrant'}}}}
+      responses:
+        '201': {description: Short-lived Git grant bound to bot, key, project, repository and exact branch}
+        '403': {description: Wrong project, missing scope or disallowed branch}
+  /v1/projects/{id}/bot/comments:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: createBotComment
+      security: [{botBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BotComment'}}}}
+      responses:
+        '201': {description: Comment created under the dedicated Forgejo bot user; never counts as human approval}
+        '403': {description: Wrong project or missing scope}
+        '404': {description: Pull request not found}
+        '502': {description: Forgejo comment failed}
+  /v1/projects/{id}/bot/pulls/{number}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: number, in: path, required: true, schema: {type: integer, minimum: 1}}
+    get:
+      operationId: readBotPull
+      security: [{botBearer: []}]
+      responses:
+        '200': {description: Pull request, review and status metadata for the bot's project}
+        '403': {description: Wrong project or missing scope}
+        '404': {description: Pull request not found}
+  /v1/bot-git/{grant}/{path...}:
+    parameters:
+      - {name: grant, in: path, required: true, schema: {type: string}}
+      - {name: path, in: path, required: true, schema: {type: string}, description: Repository smart HTTP path}
+    get:
+      operationId: botGitAdvertisement
+      security: [{botGitGrant: []}]
+      responses:
+        '200': {description: Receive-pack advertisement from the project repository}
+        '403': {description: Invalid, expired, revoked or wrong-repository grant}
+    post:
+      operationId: botGitOperation
+      security: [{botGitGrant: []}]
+      responses:
+        '200': {description: Git smart HTTP response for the exact granted branch}
+        '403': {description: Forbidden operation, wrong branch, or expired/revoked grant}
+        '502': {description: Forgejo Git upstream unavailable}
   /v1/events/forgejo:
     post:
       operationId: recordForgejoDelivery
