@@ -37,6 +37,10 @@ components:
       type: http
       scheme: bearer
       description: Short-lived bot Git grant returned by POST /v1/projects/{id}/bot/push-grants
+    secretGrant:
+      type: http
+      scheme: bearer
+      description: Short-lived one-time secret grant token returned to an approved attempt/test step
     forgejoSignature:
       type: apiKey
       in: header
@@ -106,6 +110,22 @@ components:
             protectedPathAuthorizations:
               type: array
               items: {$ref: '#/components/schemas/ProtectedPathAuthorization'}
+            testSteps:
+              type: array
+              description: Approved test steps that may request short-lived secret grants for explicitly named secret references; secret values never appear here.
+              items:
+                type: object
+                required: [name, command]
+                properties:
+                  name: {type: string}
+                  command:
+                    type: array
+                    minItems: 1
+                    items: {type: string}
+                  secretRefs:
+                    type: array
+                    uniqueItems: true
+                    items: {type: string}
     Approval:
       type: object
       required: [jobId, reviewedCommit, actorRef, source, evidence]
@@ -184,6 +204,37 @@ components:
         targetType: {type: string, enum: [pull, issue]}
         number: {type: integer, minimum: 1}
         body: {type: string}
+    SecretCreate:
+      type: object
+      required: [name, value]
+      additionalProperties: false
+      properties:
+        name: {type: string, pattern: '^[a-z][a-z0-9_-]{0,63}$'}
+        environment: {type: string, pattern: '^[a-z][a-z0-9_-]{0,63}$'}
+        value: {type: string, minLength: 1, description: Write-only value stored encrypted or in the selected approved backend; never returned by reads}
+    SecretRotate:
+      type: object
+      required: [value]
+      additionalProperties: false
+      properties:
+        environment: {type: string, pattern: '^[a-z][a-z0-9_-]{0,63}$'}
+        value: {type: string, minLength: 1}
+    SecretRevoke:
+      type: object
+      properties:
+        environment: {type: string, pattern: '^[a-z][a-z0-9_-]{0,63}$'}
+        version: {type: integer, minimum: 1, description: Version to revoke; omit to disable the secret and revoke all versions}
+    SecretGrantRequest:
+      type: object
+      required: [fencingToken, name, purpose]
+      additionalProperties: false
+      properties:
+        fencingToken: {type: integer, minimum: 1}
+        name: {type: string, pattern: '^[a-z][a-z0-9_-]{0,63}$'}
+        environment: {type: string, pattern: '^[a-z][a-z0-9_-]{0,63}$'}
+        purpose: {type: string, enum: [test-step, agent-runtime]}
+        step: {type: string, description: Required to match an approved task test step name when multiple steps exist}
+        ttlSeconds: {type: integer, minimum: 1, maximum: 300}
 paths:
   /console:
     get:
@@ -842,6 +893,105 @@ paths:
         '200': {description: Git smart HTTP response for the exact granted branch}
         '403': {description: Forbidden operation, wrong branch, or expired/revoked grant}
         '502': {description: Forgejo Git upstream unavailable}
+  /v1/projects/{id}/secrets:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: listProjectSecrets
+      security: [{adminBearer: []}, {adminSession: []}]
+      responses:
+        '200': {description: Secret metadata with scopes, latest versions and backend names; never values or ciphertext}
+        '401': {description: Unauthorized}
+        '404': {description: Project not found}
+    post:
+      operationId: createProjectSecret
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SecretCreate'}}}}
+      responses:
+        '201': {description: Secret version 1 stored; only metadata returned}
+        '400': {description: Invalid secret name, environment or value}
+        '401': {description: Unauthorized}
+        '403': {description: Missing CSRF proof or stale re-authentication}
+        '409': {description: Secret already exists or backend version mismatch}
+        '503': {description: Credential key or external backend unavailable; fail closed}
+  /v1/projects/{id}/secrets/{name}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getProjectSecret
+      security: [{adminBearer: []}, {adminSession: []}]
+      parameters: [{name: environment, in: query, schema: {type: string}}]
+      responses:
+        '200': {description: Secret metadata and version history without plaintext, ciphertext or backend references}
+        '401': {description: Unauthorized}
+        '404': {description: Secret not found}
+  /v1/projects/{id}/secrets/{name}/rotate:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: rotateProjectSecret
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SecretRotate'}}}}
+      responses:
+        '200': {description: New secret version stored; only metadata returned}
+        '401': {description: Unauthorized}
+        '403': {description: Missing CSRF proof or stale re-authentication}
+        '404': {description: Secret not found}
+        '409': {description: Secret disabled or backend returned an unapproved version}
+        '503': {description: Credential key or external backend unavailable; fail closed}
+  /v1/projects/{id}/secrets/{name}/revoke:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: revokeProjectSecret
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/SecretRevoke'}}}}
+      responses:
+        '200': {description: Version revoked or whole secret disabled; new grants fail immediately and repeated revocation is idempotent}
+        '401': {description: Unauthorized}
+        '403': {description: Missing CSRF proof or stale re-authentication}
+        '404': {description: Secret or version not found}
+  /v1/projects/{id}/secret-references:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: listProjectSecretReferences
+      security: [{adminBearer: []}, {adminSession: []}]
+      responses:
+        '200': {description: Role-declared secret references with configured state and version metadata without values}
+        '404': {description: Project not found}
+  /v1/projects/{id}/secret-grants:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: listProjectSecretGrants
+      security: [{adminBearer: []}, {adminSession: []}]
+      parameters: [{name: name, in: query, schema: {type: string}}]
+      responses:
+        '200': {description: Grant history with project/environment/secret/version/job/attempt/expiry/state and no values or grant tokens}
+        '404': {description: Project not found}
+  /v1/attempts/{id}/secret-grants:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: issueAttemptSecretGrant
+      security: [{workerBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SecretGrantRequest'}}}}
+      responses:
+        '201': {description: Short-lived one-time grant bound to project, environment, secret version, job, attempt, purpose and expiry; no value returned}
+        '400': {description: Invalid grant request}
+        '403': {description: Secret not approved for this role/test step, wrong project/environment or revoked/unavailable secret}
+        '409': {description: Stale lease}
+  /v1/secret-grants/{id}/redeem:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: redeemSecretGrant
+      security: [{secretGrant: []}]
+      responses:
+        '200': {description: Secret value returned once to the approved process boundary with no-store caching}
+        '401': {description: Missing or malformed grant token}
+        '403': {description: Invalid, revoked, expired grant or attempt/job completed}
+        '409': {description: Grant already used or backend returned an unapproved version}
+        '503': {description: Secret backend unavailable or undecryptable; fail closed}
   /v1/events/forgejo:
     post:
       operationId: recordForgejoDelivery

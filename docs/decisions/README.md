@@ -8,7 +8,7 @@ The baseline selects a modular Go application, PostgreSQL, Forgejo, OpenCode, n8
 2. Project agent policy schema: `.agent-platform/agents.yml` fields, relation to `.agents/roles`, and how repository hooks are trusted.
 3. Model capability vocabulary and protected-path enforcement: fixed names, allowed write scopes and where the control plane rejects a mismatched claim.
 4. Bot credential boundary (resolved by [ADR 0007](0007-project-bot-credential-boundary.md)): one bot per project, Forgejo scopes, grant TTLs and human-comment distinction.
-5. Secret broker backend and grant format: local encrypted storage versus SOPS/Vault, agent isolation and redaction.
+5. Secret broker backend and grant format (resolved by [ADR 0008](0008-secret-broker-boundary.md)): local encrypted storage or explicit Vault KV v2, 60-second default/300-second maximum one-time grants, private-file process boundary and result/output redaction.
 6. Docker Sandboxes execution backend (resolved, ADR 0004): verify the `sbx` runtime interface and define the per-attempt sandbox profile schema (writable allowlist, read-only runtime, default-deny egress).
 7. Comment trigger grammar: authorized actors, deduplication, `/explain`/`/review` behavior and loop prevention.
 8. Planning/review output and context budgets, and how proposed requirement changes become separate reviewed changes.
@@ -17,4 +17,4 @@ The baseline selects a modular Go application, PostgreSQL, Forgejo, OpenCode, n8
 11. Native knowledge model schema (ADR 0005): the platform-owned knowledge schema, the web-UI/agent query interface, and the OpenSpec adapter mapping.
 12. Question escalation (ADR 0006): tier-one read-only answering roles, the escalation trigger, and deduplication/loop prevention.
 
-Resolved M0/M1 decisions remain in the archived change records. Record an ADR for each consequential choice, with context, decision, consequences and evidence. [ADR 0001](0001-project-supplied-agent-runtime.md) records runtime ownership; the [archived M0/M1 design](../../openspec/changes/archive/2026-12-03-bootstrap-control-plane/design.md) records the earlier proposal.
+Resolved M0/M1 decisions remain in the archived change records. Record an ADR for each consequential choice, with context, decision, consequences and evidence. [ADR 0001](0001-project-supplied-agent-runtime.md) records runtime ownership, [ADR 0007](0007-project-bot-credential-boundary.md) the bot boundary and [ADR 0008](0008-secret-broker-boundary.md) the secret broker boundary; the [archived M0/M1 design](../../openspec/changes/archive/2026-12-03-bootstrap-control-plane/design.md) records the earlier proposal.

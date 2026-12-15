@@ -117,7 +117,7 @@ func credentialCollisionExcept(cfg config.ControlPlane, value string, excludeAdm
 	if value == "" {
 		return false
 	}
-	candidates := []string{cfg.AdminToken, cfg.IntegrationToken, cfg.BootstrapSecret, cfg.ForgejoAuthorization, cfg.ForgejoWebhookSecret, cfg.ChatGPTCredentialKey}
+	candidates := []string{cfg.AdminToken, cfg.IntegrationToken, cfg.BootstrapSecret, cfg.ForgejoAuthorization, cfg.ForgejoWebhookSecret, cfg.ChatGPTCredentialKey, cfg.VaultToken}
 	if !excludeAdminPassword {
 		candidates = append(candidates, cfg.AdminPassword)
 	}

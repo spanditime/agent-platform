@@ -22,6 +22,7 @@ import (
 
 	"github.com/spanditime/agent-platform/internal/adapters/opencode"
 	"github.com/spanditime/agent-platform/internal/domain/agentpolicy"
+	"github.com/spanditime/agent-platform/internal/worker/secretboundary"
 	"github.com/spanditime/agent-platform/internal/worker/workspace"
 )
 
@@ -64,8 +65,22 @@ type claim struct {
 	} `json:"policies"`
 	Runtime    agentpolicy.Runtime `json:"runtime"`
 	Definition struct {
-		Scope string `json:"scope"`
+		Scope     string               `json:"scope"`
+		TestSteps []testStepDefinition `json:"testSteps"`
 	} `json:"definition"`
+}
+
+type testStepDefinition struct {
+	Name       string   `json:"name"`
+	Command    []string `json:"command"`
+	SecretRefs []string `json:"secretRefs"`
+}
+
+type testStepResult struct {
+	Name        string `json:"name"`
+	ExitStatus  int    `json:"exitStatus"`
+	Output      string `json:"output"`
+	ErrorOutput string `json:"errorOutput"`
 }
 
 var claimHex = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -482,6 +497,8 @@ func executeClaim(ctx context.Context, c client, job claim) error {
 		work, err = workspace.Checkout(runCtx, cloneURL, job.BaselineCommit, root, job.GitToken, c.token)
 	}
 	var result any
+	var secretValues []string
+	var testSteps []testStepResult
 	exit := 1
 	if err == nil {
 		adapter, adapterErr := opencode.New(work, filepath.Join(root, "agent-home"), nil)
@@ -499,9 +516,14 @@ func executeClaim(ctx context.Context, c client, job claim) error {
 					exit = 1
 					result = map[string]any{"error": err.Error(), "baselineCommit": job.BaselineCommit, "changedFiles": captured.ChangedFiles, "protectedPathViolations": violations, "captured": captured}
 				} else {
-					err = publishFixtureChange(runCtx, work, job, c.token, &captured)
-					result = captured
-					exit = captured.ExitStatus
+					testSteps, secretValues, err = executeTestSteps(runCtx, c, job, work, root)
+					if err != nil {
+						exit = 1
+					} else {
+						err = publishFixtureChange(runCtx, work, job, c.token, &captured)
+						result = captured
+						exit = captured.ExitStatus
+					}
 				}
 			}
 		}
@@ -509,21 +531,136 @@ func executeClaim(ctx context.Context, c client, job claim) error {
 	cancelRun()
 	if err != nil {
 		if existing, ok := result.(map[string]any); !ok || existing["protectedPathViolations"] == nil {
-			result = map[string]any{"error": err.Error(), "baselineCommit": job.BaselineCommit, "captured": result}
+			result = map[string]any{"error": secretboundary.Redact(err.Error(), secretValues), "baselineCommit": job.BaselineCommit, "captured": result}
 		} else {
-			existing["error"] = err.Error()
+			existing["error"] = secretboundary.Redact(err.Error(), secretValues)
 		}
 		if exit == 0 {
 			exit = 1
 		}
 	}
+	if len(testSteps) > 0 && result != nil {
+		if raw, marshalErr := json.Marshal(result); marshalErr == nil {
+			var mapped map[string]any
+			if json.Unmarshal(raw, &mapped) == nil {
+				mapped["testSteps"] = testSteps
+				result = mapped
+			}
+		}
+	}
+	redactedResult, redactErr := secretboundary.RedactJSON(result, secretValues)
+	if redactErr != nil {
+		exit = 1
+		fallback, _ := secretboundary.RedactJSON(map[string]any{"error": "result_redaction_failed"}, secretValues)
+		redactedResult = fallback
+	}
 	completeCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	_, postErr := c.post(completeCtx, "/v1/attempts/"+url.PathEscape(job.AttemptID)+"/complete", map[string]any{"fencingToken": job.FencingToken, "exitStatus": exit, "result": result}, nil)
+	_, postErr := c.post(completeCtx, "/v1/attempts/"+url.PathEscape(job.AttemptID)+"/complete", map[string]any{"fencingToken": job.FencingToken, "exitStatus": exit, "result": json.RawMessage(redactedResult)}, nil)
 	if postErr != nil {
 		return postErr
 	}
 	return err
+}
+
+func requestSecretGrant(ctx context.Context, c client, job claim, name, step string) (string, string, error) {
+	var grant struct {
+		GrantID    string `json:"grantId"`
+		GrantToken string `json:"grantToken"`
+	}
+	status, err := c.post(ctx, "/v1/attempts/"+url.PathEscape(job.AttemptID)+"/secret-grants", map[string]any{
+		"fencingToken": job.FencingToken,
+		"name":         name,
+		"purpose":      "test-step",
+		"step":         step,
+	}, &grant)
+	if err != nil {
+		return "", "", fmt.Errorf("secret grant %s: %w", name, err)
+	}
+	if status != http.StatusCreated || grant.GrantID == "" || grant.GrantToken == "" {
+		return "", "", fmt.Errorf("secret grant %s: incomplete response", name)
+	}
+	return grant.GrantID, grant.GrantToken, nil
+}
+
+func redeemSecretGrant(ctx context.Context, c client, grantID, grantToken string) (string, error) {
+	grantClient := c
+	grantClient.token = grantToken
+	var response struct {
+		Value string `json:"value"`
+	}
+	if _, err := grantClient.post(ctx, "/v1/secret-grants/"+url.PathEscape(grantID)+"/redeem", nil, &response); err != nil {
+		return "", fmt.Errorf("secret grant %s redeem: %w", grantID, err)
+	}
+	if response.Value == "" {
+		return "", fmt.Errorf("secret grant %s redeem: empty value", grantID)
+	}
+	return response.Value, nil
+}
+
+func testStepDirName(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune('-')
+		}
+	}
+	value := strings.Trim(b.String(), "-")
+	if value == "" {
+		return "step"
+	}
+	return value
+}
+
+func executeTestSteps(ctx context.Context, c client, job claim, work, root string) ([]testStepResult, []string, error) {
+	if len(job.Definition.TestSteps) == 0 {
+		return nil, nil, nil
+	}
+	var results []testStepResult
+	var allValues []string
+	baseDir := filepath.Join(root, "secret-boundary")
+	for _, step := range job.Definition.TestSteps {
+		if len(step.Command) == 0 {
+			return results, allValues, fmt.Errorf("test step %q has no approved command", step.Name)
+		}
+		stepDir := filepath.Join(baseDir, testStepDirName(step.Name))
+		if err := os.MkdirAll(stepDir, 0700); err != nil {
+			return results, allValues, err
+		}
+		secretFiles := map[string]string{}
+		var stepValues []string
+		for _, ref := range step.SecretRefs {
+			grantID, grantToken, err := requestSecretGrant(ctx, c, job, ref, step.Name)
+			if err != nil {
+				os.RemoveAll(stepDir)
+				return results, allValues, err
+			}
+			value, err := redeemSecretGrant(ctx, c, grantID, grantToken)
+			if err != nil {
+				os.RemoveAll(stepDir)
+				return results, append(allValues, stepValues...), err
+			}
+			stepValues = append(stepValues, value)
+			path, err := secretboundary.WritePrivateFile(stepDir, ref, value)
+			if err != nil {
+				os.RemoveAll(stepDir)
+				return results, append(allValues, stepValues...), err
+			}
+			secretFiles[ref] = path
+		}
+		stdout, stderr, exit, runErr := secretboundary.RunProcess(ctx, work, step.Command, secretFiles)
+		os.RemoveAll(stepDir)
+		redactedOutput := secretboundary.Redact(stdout, stepValues)
+		redactedError := secretboundary.Redact(stderr, stepValues)
+		results = append(results, testStepResult{Name: step.Name, ExitStatus: exit, Output: redactedOutput, ErrorOutput: redactedError})
+		allValues = append(allValues, stepValues...)
+		if runErr != nil {
+			return results, allValues, fmt.Errorf("test step %q failed: %s", step.Name, secretboundary.Redact(runErr.Error(), stepValues))
+		}
+	}
+	return results, allValues, nil
 }
 
 func publishFixtureChange(ctx context.Context, work string, job claim, workerToken string, result *opencode.Result) error {
