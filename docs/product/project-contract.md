@@ -21,7 +21,7 @@ knowledge:
   architecture: docs/architecture
   lessons: docs/governance/lessons
 execution:
-  profile: native
+  profile: docker-sandbox
   maxParallelAgents: 2
 validation:
   fast: [task, 'validate:fast']

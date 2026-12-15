@@ -4,6 +4,7 @@
 
 - [ ] 1.1 Extend the signed Forgejo inbox to store request/issue comment events and deduplicate by source event ID. Add tests for duplicate, edited and deleted comments; update `docs/architecture/domain-and-persistence.md` and `changelog.md`.
 - [ ] 1.2 Define and implement the `/explain`, `/review` and `Request Changes` trigger grammar with actor authorization, bot-comment rejection and rate limits. Add negative tests for unknown commands and unauthorized actors.
+- [ ] 1.3 Implement the question-escalation trigger (tier two): when the tier-one product/role model from `08-planning-review-agents` cannot answer a question from the specs, post a deduplicated escalation comment to the request for a human. Add negative tests for duplicate escalation and bot-comment loop prevention.
 
 ## 2. Context loading and review commands
 

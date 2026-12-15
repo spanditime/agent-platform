@@ -79,3 +79,8 @@ rules:
     requirement: Each implemented OpenSpec change keeps a concise changelog of actual work, checks and material limitations through archive.
     currentEnforcement: repository-validation-and-manual-review
     futureEnforcement: control-plane-change-evidence-check
+  - id: GOV-016
+    topic: question-escalation
+    requirement: A coding agent's ambiguity is answered by a read-only product/role model from the specs before it reaches a human; only an unresolved inconsistency or a silent spec escalates to a human through a recorded, deduplicated channel.
+    currentEnforcement: manual
+    futureEnforcement: control-plane-escalation-gate
