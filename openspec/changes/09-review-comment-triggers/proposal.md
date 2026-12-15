@@ -10,6 +10,7 @@ Review feedback currently lives in Forgejo comments and must be copied into a ne
 - Add `/explain` to explain why the implementation or spec is the way it is, citing the relevant requirement, change and code paths without editing files.
 - Add `/review` to launch the code/spec review roles from `08-planning-review-agents` on the current revision.
 - On a `Request Changes` review, create a correction attempt for the same task with the new review context. The correction attempt SHALL rebase or reconstruct onto the current stable/development base unless the task is explicitly a speculative or discovery task.
+- Add a question-escalation trigger (tier two of question resolution): when the tier-one product/role model from `08-planning-review-agents` cannot answer a coding agent's question from the specs (inconsistency or silence), escalate it to a human as a PR comment, deduplicated so the same gap is not asked twice.
 - Load the request/issue body, comments, diff, accepted specs and prior attempt evidence into a bounded context. Deduplicate events and prevent bot-comment loops.
 - Keep human approval and merge authority unchanged. A command cannot approve, merge or bypass CI.
 - Surface triggered runs and their status in the request view and admin console.

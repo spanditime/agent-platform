@@ -4,10 +4,11 @@
 
 - [ ] 1.1 Add project-explorer, code-reviewer and spec-reviewer roles with required capabilities and read-only scopes. Update `.agent-platform/agents.yml`, role schema and model catalog tests. Record the capability vocabulary in an ADR and update `changelog.md`.
 - [ ] 1.2 Enforce read-only tool and filesystem scopes for review roles. Add negative tests for code, spec, roadmap and policy writes.
+- [ ] 1.3 Add the read-only product/role question-answering model (e.g. `requirements-analyst`) as tier one of question resolution. Verify it answers a coding agent's ambiguity from the specs and never writes code or accepted requirements.
 
 ## 2. Context and structured output
 
-- [ ] 2.1 Define a bounded review context loader for task, change, specs, diff, comments and evidence. Enforce model context capability and budget, and fail rather than truncating silently.
+- [ ] 2.1 Define a bounded review context loader for task, change, specs, diff, comments and evidence, sourced from the platform-native knowledge model through the OpenSpec adapter. Enforce model context capability and budget, and fail rather than truncating silently.
 - [ ] 2.2 Define and validate a structured findings schema with severity, evidence, affected requirement and suggested remediation. Reject malformed model output before any side effect.
 
 ## 3. Review tasks

@@ -27,8 +27,10 @@ validation:
   architecture: [task, validate:architecture]
   specs: [task, validate:specs]
 execution:
-  profile: native
-  supportedProfiles: [native]
+  # Docker Sandboxes (sbx) is the execution backend for agent runs; the same
+  # in-repo profile drives operator-local and control-plane attempts.
+  profile: docker-sandbox
+  supportedProfiles: [docker-sandbox]
   maxParallelAgents: 2
 applicationEnvironment:
   provider: none

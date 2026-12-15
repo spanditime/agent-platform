@@ -10,7 +10,7 @@ Start only after these are implemented and reviewed:
 
 - `01-admin-console` for first-boot administration and setup;
 - `02-worker-token-registration` for a worker UUID/token and wait-for-activation flow;
-- `03-confined-agent-execution` for the isolation profile;
+- the Docker Sandboxes execution profile (re-planned by `10-code-factory-operating-model`) for isolation;
 - `04-project-agent-policy` for `.agent-platform/agents.yml`, capabilities and protected paths;
 - `05-project-bot-credentials` for the project bot that creates requests, pushes and comments;
 - `06-secret-broker` only if the selected change needs external-service test credentials;

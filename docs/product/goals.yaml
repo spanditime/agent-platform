@@ -11,3 +11,5 @@ goals:
     statement: Operate the core platform through its API without n8n.
   - id: G5
     statement: Use this repository as a managed-project contract fixture before platform automation exists.
+  - id: G6
+    statement: Measure and bound the cost and behavior of autonomous work, and use those metrics to improve delivery.

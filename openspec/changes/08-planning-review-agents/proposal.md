@@ -2,11 +2,12 @@
 
 ## Why
 
-Coding agents should not be the only automated reviewers. A planning model can explore the project, compare an implementation with its specs and produce a structured review before a human spends time on it. This is also how the platform can explain why a change exists and where a requirement is ambiguous, without letting a coding model rewrite the requirement.
+Coding agents should not be the only automated reviewers, and they should not interrupt a human for a question the specs already answer. A planning model can explore the project, compare an implementation with its specs and produce a structured review before a human spends time on it, and a read-only product role can answer a coding agent's ambiguity from the specs first. This is also how the platform can explain why a change exists and where a requirement is ambiguous, without letting a coding model rewrite the requirement.
 
 ## What Changes
 
-- Add planning and review roles: project explorer, code reviewer and spec reviewer. These roles are read-only and require model capabilities such as `planning`, `review`, `long-context` and `structured-output`.
+- Add planning and review roles: project explorer, code reviewer, spec reviewer, and a read-only product/role model (e.g. `requirements-analyst`) that answers a coding agent's ambiguity from the specs as the first tier of question resolution.
+- Load exploration, review and question-answering context from the platform-native knowledge model (specs, tasks, lessons, findings) through the OpenSpec adapter, rather than from OpenSpec files directly.
 - Allow an on-demand exploration task to index the approved revision, relevant specs and change directories, then return structured findings, open questions and proposed follow-up changes. It SHALL NOT edit code or accepted requirements.
 - Add automated code review that loads the change diff, task, accepted specs and review comments, then produces findings with severity, evidence and suggested remediation.
 - Add spec review that checks whether the implementation and change match the accepted requirements, and reports drift, ambiguity or missing scenarios.

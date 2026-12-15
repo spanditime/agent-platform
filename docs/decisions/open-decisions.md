@@ -8,11 +8,13 @@ Status: unresolved. Each decision needs evidence and an ADR before implementatio
 - Model capability vocabulary: fixed platform names versus project-extensible names, and how capabilities are recorded per catalog model.
 - Bot credential boundary: one bot per project, Forgejo bot-user scopes, grant TTLs, and how bot comments are distinguished from human comments.
 - Secret broker backend: local encrypted storage versus SOPS/Vault, grant delivery format, redaction guarantees and external-service test integration.
-- Confined execution backend and policy: bubblewrap versus systemd sandboxing, writable-path allowlist, read-only Nix store and allowed network destinations.
+- Docker Sandboxes execution backend (resolved by ADR 0004): verify the `sbx` runtime interface (version, image format, resource and network controls) and define the full per-attempt sandbox profile schema (writable allowlist, read-only runtime, default-deny egress).
 - Comment trigger grammar and authorization: which actors may run `/explain` and `/review`, how commands are deduplicated, and loop-prevention rules.
 - Planning/review output: findings schema, context budgets and how proposed requirement changes become separate reviewed changes.
 - Change-delivery readiness: how a project marks an OpenSpec plan as approved, how task dependencies and conflict keys are parsed reliably, and whether one or several independent changes may run per project.
 - Merge continuation: whether the platform merges through an authorized bot identity after human approval or only observes a human merge, and how a crash between merge and record is reconciled.
 - Dogfooding scope: which real change in this repository is the first platform-delivered change, and which review steps remain manual.
+- Native knowledge model schema (ADR 0005): the platform-owned spec/task/roadmap/lesson/finding/log schema, the web-UI and agent query interface, and the OpenSpec adapter mapping.
+- Question escalation (ADR 0006): which read-only roles answer a coding agent's question first (tier one), how an unresolved question escalates to a human, and the deduplication/loop-prevention rules.
 
 Source: [numbered M2–M4 proposals](../../openspec/changes/) and [repository decisions index](README.md). Resolved M0/M1 decisions are retained in [`openspec/changes/archive/`](../../openspec/changes/archive/).
