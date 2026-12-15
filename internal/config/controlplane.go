@@ -35,6 +35,12 @@ type ControlPlane struct {
 	ChatGPTJWKSURL       string
 	ChatGPTInferenceURL  string
 	ChatGPTDiscoveryURL  string
+	SecretBackend        string
+	VaultAddr            string
+	VaultToken           string
+	VaultTokenFile       string
+	VaultMount           string
+	VaultPathPrefix      string
 }
 
 func LoadControlPlane() (ControlPlane, error) {
@@ -57,6 +63,23 @@ func LoadControlPlane() (ControlPlane, error) {
 		ChatGPTCredentialKey: os.Getenv("AP_CHATGPT_CREDENTIAL_KEY"),
 		ChatGPTKeyFile:       os.Getenv("AP_CHATGPT_KEY_FILE"),
 		ChatGPTInferenceURL:  os.Getenv("AP_CHATGPT_INFERENCE_URL"),
+		SecretBackend:        os.Getenv("AP_SECRET_BACKEND"),
+		VaultAddr:            os.Getenv("AP_VAULT_ADDR"),
+		VaultToken:           os.Getenv("AP_VAULT_TOKEN"),
+		VaultTokenFile:       os.Getenv("AP_VAULT_TOKEN_FILE"),
+		VaultMount:           os.Getenv("AP_VAULT_MOUNT"),
+		VaultPathPrefix:      os.Getenv("AP_VAULT_PATH_PREFIX"),
+	}
+	if secretFile := config.VaultTokenFile; secretFile != "" {
+		info, err := os.Lstat(secretFile)
+		if err != nil || !filepath.IsAbs(secretFile) || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+			return config, errors.New("AP_VAULT_TOKEN_FILE: private regular file required")
+		}
+		data, err := os.ReadFile(secretFile)
+		if err != nil {
+			return config, fmt.Errorf("AP_VAULT_TOKEN_FILE: %w", err)
+		}
+		config.VaultToken = string(bytes.TrimSpace(data))
 	}
 	if secretFile := os.Getenv("AP_FORGEJO_AUTHORIZATION_FILE"); secretFile != "" {
 		info, err := os.Lstat(secretFile)
@@ -110,6 +133,28 @@ func (c ControlPlane) Validate() error {
 	if c.BootstrapSecretFile != "" && !filepath.IsAbs(c.BootstrapSecretFile) {
 		return errors.New("AP_BOOTSTRAP_SECRET_FILE: expected an absolute path")
 	}
+	switch c.SecretBackend {
+	case "", "local":
+	case "vault":
+		if c.VaultAddr == "" {
+			return errors.New("AP_VAULT_ADDR: required for vault secret backend")
+		}
+		vaultURL, err := url.Parse(c.VaultAddr)
+		if err != nil || (vaultURL.Scheme != "http" && vaultURL.Scheme != "https") || vaultURL.Hostname() == "" || vaultURL.User != nil {
+			return errors.New("AP_VAULT_ADDR: expected http or https URL without userinfo")
+		}
+		if vaultURL.Scheme == "http" && vaultURL.Hostname() != "127.0.0.1" && vaultURL.Hostname() != "localhost" {
+			return errors.New("AP_VAULT_ADDR: http is only allowed for loopback fixtures")
+		}
+		if c.VaultToken == "" {
+			return errors.New("AP_VAULT_TOKEN or AP_VAULT_TOKEN_FILE: required for vault secret backend")
+		}
+		if c.VaultTokenFile != "" && !filepath.IsAbs(c.VaultTokenFile) {
+			return errors.New("AP_VAULT_TOKEN_FILE: expected an absolute path")
+		}
+	default:
+		return errors.New("AP_SECRET_BACKEND: expected local or vault")
+	}
 	secrets := []struct{ name, value string }{
 		{"AP_ADMIN_TOKEN", c.AdminToken},
 		{"AP_ADMIN_PASSWORD", c.AdminPassword},
@@ -118,6 +163,7 @@ func (c ControlPlane) Validate() error {
 		{"AP_FORGEJO_AUTHORIZATION", c.ForgejoAuthorization},
 		{"AP_FORGEJO_WEBHOOK_SECRET", c.ForgejoWebhookSecret},
 		{"AP_CHATGPT_CREDENTIAL_KEY", c.ChatGPTCredentialKey},
+		{"AP_VAULT_TOKEN", c.VaultToken},
 	}
 	seen := map[string]string{}
 	for _, secret := range secrets {

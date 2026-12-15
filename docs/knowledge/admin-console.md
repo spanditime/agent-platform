@@ -1,6 +1,6 @@
 # Administrator console, bootstrap and recovery
 
-Status: implemented on branch `01-admin-console`, 2026-12-15. PostgreSQL tests cover bootstrap proofs, sessions, CSRF, re-authentication, provisioning, setup status and credential key lifecycle. A live browser session was not exercised manually; the manual browser steps below remain an operator check. Human Git review of the trust boundary and legacy-token transition is still required before archiving the change.
+Status: implemented in iteration `01-admin-console`, merged into `main` and archived as `openspec/changes/archive/2026-12-16-01-admin-console/` on 2026-12-16. PostgreSQL tests cover bootstrap proofs, sessions, CSRF, re-authentication, provisioning, setup status and credential key lifecycle. A live browser session was not exercised manually; the manual browser steps below remain an operator check.
 
 ## First-boot proofs
 
@@ -40,10 +40,10 @@ Open `http://127.0.0.1:8080/console` locally or through an approved TLS reverse 
 
 1. Create the first administrator (and paste the bootstrap secret on a non-loopback listener), or sign in. A generated password must be changed before any other action.
 2. Confirm the checklist shows the next eligible step, generate the credential key on the control plane, and confirm the key value is never displayed.
-3. Add a provider, add an enabled catalog model, register a project, save a workload mapping, create a project bot (if needed), and create a worker. Confirm list reads never show API keys, bot keys, Forgejo bot tokens, key material or worker tokens.
+3. Add a provider, add an enabled catalog model, register a project, save a workload mapping, create a project bot or project secret (if needed), and create a worker. Confirm list reads never show API keys, bot keys, Forgejo bot tokens, secret values, key material or worker tokens.
 4. Reload the page. The session must restore only from the protected cookie; no credential is present in local/session storage, URLs or browser storage. Sign out and confirm the session no longer authorizes API reads.
 
-The server-rendered HTML and scripts are static; the console keeps the CSRF token and password fields in memory only. A worker's pre-issued UUID/token and a project bot's API key are shown once in the DOM after creation or rotation and are not stored by the browser; the operator writes worker tokens to the worker's private `0600` token file and bot keys to the bot process's private configuration. Bot creation, rotation and revocation use the same session/CSRF and recent-password re-authentication model as other sensitive changes. The console can inspect bot metadata and recent audit actions without displaying the API key or Forgejo bot-user token. Provider keys and encryption keys are never returned after submission.
+The server-rendered HTML and scripts are static; the console keeps the CSRF token and password fields in memory only. A worker's pre-issued UUID/token and a project bot's API key are shown once in the DOM after creation or rotation and are not stored by the browser; the operator writes worker tokens to the worker's private `0600` token file and bot keys to the bot process's private configuration. Bot creation, rotation and revocation use the same session/CSRF and recent-password re-authentication model as other sensitive changes. The console can inspect bot metadata and recent audit actions without displaying the API key or Forgejo bot-user token. Provider keys, project secret values and encryption keys are never returned after submission. Secret create/rotate/revoke use the same session/CSRF and recent-password re-authentication model; the console lists secret metadata, role secret-reference status and grant history without values, and clears the write-only value field after each action.
 
 ## Credential inventory
 
@@ -60,6 +60,8 @@ The server-rendered HTML and scripts are static; the console keeps the CSRF toke
 | Worker UUID/token | UUID in PostgreSQL, SHA-256 token hash only | Token once at creation/rotation | Rotate/revoke |
 | Project bot API key | SHA-256 hash in `bot_api_keys` | Once at creation/rotation | Rotate/revoke |
 | Forgejo bot-user token | AES-GCM ciphertext in `bot_forgejo_credentials` | No | Replace through bot management; grant brokerage fails closed if undecryptable |
+| Project secret version | AES-GCM ciphertext in `secret_versions` (local) or Vault KV v2 external reference | No | Rotate/revoke; approved attempts redeem short-lived one-time grants only |
+| Vault backend token | Runtime environment or private `0600` file | No | Rotate runtime configuration; grants fail closed when unavailable/unauthorized |
 
 Detectable credential-purpose collisions are rejected at configuration validation, administrator creation/change, provider creation/update and credential-key import. Responses, status endpoints and pages omit secret values; tests scan the admin, setup-status, provider, model, project, mapping, worker, key-status and console responses for every configured secret.
 

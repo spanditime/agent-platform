@@ -20,6 +20,11 @@ func TestControlPlaneValidate(t *testing.T) {
 		{"admin credentials valid", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", AdminUser: "admin", AdminPassword: "admin-password"}, true},
 		{"duplicate credential purposes", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", AdminToken: "same-secret", BootstrapSecret: "same-secret"}, false},
 		{"relative bootstrap secret file", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", BootstrapSecretFile: "relative.secret"}, false},
+		{"local secret backend", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", SecretBackend: "local"}, true},
+		{"unsupported secret backend", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", SecretBackend: "memory"}, false},
+		{"vault backend missing config", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", SecretBackend: "vault"}, false},
+		{"vault backend loopback fixture", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", SecretBackend: "vault", VaultAddr: "http://127.0.0.1:8200", VaultToken: "vault-token"}, true},
+		{"vault backend remote plaintext", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", SecretBackend: "vault", VaultAddr: "http://vault.example.invalid:8200", VaultToken: "vault-token"}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

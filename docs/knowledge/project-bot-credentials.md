@@ -1,6 +1,6 @@
 # Project bot credentials and Forgejo brokerage evidence
 
-Status: implemented on branch `05-project-bot-credentials`, 2026-12-16. PostgreSQL tests cover bot creation, one-project binding, unknown scopes, unauthorized administration, key inspection/rotation/revocation/expiry, cross-project and missing-scope denial, grant binding, wrong-repository and expired-grant rejection, broker request/comment/review operations, human-authority preservation and redacted audit records. The end-to-end fixture verified real Forgejo 17.0.2 behavior. Human Git review of the bot trust boundary and Forgejo permissions is still required before archiving the change.
+Status: implemented in iteration `05-project-bot-credentials`, merged into `main` and archived as `openspec/changes/archive/2026-12-16-05-project-bot-credentials/` on 2026-12-16. PostgreSQL tests cover bot creation, one-project binding, unknown scopes, unauthorized administration, key inspection/rotation/revocation/expiry, cross-project and missing-scope denial, grant binding, wrong-repository and expired-grant rejection, broker request/comment/review operations, human-authority preservation and redacted audit records. The end-to-end fixture verified real Forgejo 17.0.2 behavior.
 
 ## Verified Forgejo 17.0.2 capabilities
 

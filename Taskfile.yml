@@ -53,6 +53,8 @@ tasks:
       - bash tests/fixtures/forgejo/m0-api.sh
       - bash tests/fixtures/forgejo/m1-runner.sh
       - bash tests/fixtures/forgejo/bot-credentials.sh
+      - bash tests/fixtures/secrets/external-service.sh
+      - bash tests/fixtures/secrets/vault-kv.sh
   validate:architecture:
     desc: Check documentation and repository hygiene
     cmds:

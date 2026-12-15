@@ -7,7 +7,7 @@ Status: unresolved. Each decision needs evidence and an ADR before implementatio
 - Project agent policy schema: whether `.agent-platform/agents.yml` is required for every project, how it relates to `.agents/roles`, and how repository hooks are trusted.
 - Model capability vocabulary: fixed platform names versus project-extensible names, and how capabilities are recorded per catalog model.
 - Bot credential boundary (resolved by [ADR 0007](0007-project-bot-credential-boundary.md)): one bot per project, Forgejo bot-user scopes, 300-second default/900-second maximum Git grants, and bot comments are never accepted as human approval.
-- Secret broker backend: local encrypted storage versus SOPS/Vault, grant delivery format, redaction guarantees and external-service test integration.
+- Secret broker backend (resolved by [ADR 0008](0008-secret-broker-boundary.md)): explicit `local` encrypted storage or `vault` KV v2, short-lived single-use grants, private `0600` file delivery outside the workspace and output/result redaction.
 - Docker Sandboxes execution backend (resolved by ADR 0004): verify the `sbx` runtime interface (version, image format, resource and network controls) and define the full per-attempt sandbox profile schema (writable allowlist, read-only runtime, default-deny egress).
 - Comment trigger grammar and authorization: which actors may run `/explain` and `/review`, how commands are deduplicated, and loop-prevention rules.
 - Planning/review output: findings schema, context budgets and how proposed requirement changes become separate reviewed changes.

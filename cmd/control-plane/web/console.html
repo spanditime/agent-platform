@@ -166,6 +166,31 @@
     </section>
 
     <section>
+      <h2>Project secrets</h2>
+      <p class="hint">Secret values are write-only. Lists, details and grant history never return plaintext; only an approved runtime grant can redeem a value once.</p>
+      <div class="row">
+        <div><label for="secret-project">Project ID</label><input id="secret-project" autocomplete="off"></div>
+        <div><label for="secret-environment">Environment (default when blank)</label><input id="secret-environment" autocomplete="off" placeholder="default"></div>
+      </div>
+      <div class="row">
+        <div><label for="secret-name">Secret name</label><input id="secret-name" autocomplete="off" placeholder="external-api"></div>
+        <div><label for="secret-version">Version (blank revokes the whole secret)</label><input id="secret-version" autocomplete="off"></div>
+      </div>
+      <label for="secret-value">Secret value (stored encrypted or in the selected backend; never shown again)</label>
+      <input id="secret-value" type="password" autocomplete="off" spellcheck="false">
+      <button id="create-secret" type="button">Create secret</button>
+      <button id="rotate-secret" type="button">Rotate secret</button>
+      <button id="revoke-secret" type="button">Revoke secret or version</button>
+      <button id="load-secret" type="button">View secret metadata</button>
+      <button id="load-secret-refs" type="button">Load secret references</button>
+      <button id="load-secret-grants" type="button">Load grant history</button>
+      <div id="secret-list" class="status">Not loaded.</div>
+      <div id="secret-metadata" class="status">No secret selected.</div>
+      <div id="secret-ref-list" class="status">No secret references loaded.</div>
+      <div id="secret-grant-list" class="status">No grant history loaded.</div>
+    </section>
+
+    <section>
       <h2>Workers</h2>
       <label for="worker-id">Worker UUID (leave blank to generate)</label><input id="worker-id" autocomplete="off">
       <button id="create-worker" type="button">Create pending worker</button>

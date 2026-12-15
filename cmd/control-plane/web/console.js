@@ -16,7 +16,7 @@ function setMessage(text) {
 }
 
 function clearSecretInputs() {
-  for (const id of ['setup-password', 'setup-secret', 'signin-password', 'current-password', 'new-password', 'reauth-password', 'import-key', 'provider-key', 'bot-forgejo-token']) {
+  for (const id of ['setup-password', 'setup-secret', 'signin-password', 'current-password', 'new-password', 'reauth-password', 'import-key', 'provider-key', 'bot-forgejo-token', 'secret-value']) {
     const field = $(id);
     if (field) field.value = '';
   }
@@ -157,6 +157,14 @@ async function refresh(clearMessage = true) {
     const bots = await api('/v1/bots');
     textList($('bot-list'), bots, b => `${b.id}: project ${b.projectId}, Forgejo user ${b.forgejoUser}, ${b.state}, scopes [${(b.scopes || []).join(', ')}], branches ${b.branchPattern}${b.lastUsedAt ? ', last used ' + b.lastUsedAt : ''}`);
   } catch (error) { $('bot-list').textContent = error.message; }
+
+  const secretProject = $('secret-project').value.trim();
+  if (secretProject) {
+    try {
+      const secrets = await api(`/v1/projects/${encodeURIComponent(secretProject)}/secrets`);
+      textList($('secret-list'), secrets, s => `${s.name} [${s.environment}]: ${s.state}, latest v${s.latestVersion}, backend ${s.backend}${s.lastUsedAt ? ', last used ' + s.lastUsedAt : ''}`);
+    } catch (error) { $('secret-list').textContent = error.message; }
+  }
 
   try {
     const workers = await api('/v1/workers');
@@ -327,6 +335,53 @@ $('load-bot-audit').addEventListener('click', async () => {
     const items = await api(`/v1/bots/${encodeURIComponent($('bot-id').value.trim())}/audit`);
     textList($('bot-audit'), items, a => `${a.createdAt}: ${a.action} ${a.target} — ${a.outcome}${a.revision ? ' (' + a.revision + ')' : ''}`);
   } catch (error) { $('bot-audit').textContent = error.message; }
+});
+function secretEnvironment() {
+  const value = $('secret-environment').value.trim();
+  return value || undefined;
+}
+$('create-secret').addEventListener('click', () => action(async () => {
+  const payload = { name: $('secret-name').value.trim(), value: $('secret-value').value };
+  const environment = secretEnvironment();
+  if (environment) payload.environment = environment;
+  await api(`/v1/projects/${encodeURIComponent($('secret-project').value.trim())}/secrets`, 'POST', payload);
+}, 'Secret created; copy the value only to its approved external service.'));
+$('rotate-secret').addEventListener('click', () => action(async () => {
+  const payload = { value: $('secret-value').value };
+  const environment = secretEnvironment();
+  if (environment) payload.environment = environment;
+  await api(`/v1/projects/${encodeURIComponent($('secret-project').value.trim())}/secrets/${encodeURIComponent($('secret-name').value.trim())}/rotate`, 'POST', payload);
+}, 'Secret rotated to a new version.'));
+$('revoke-secret').addEventListener('click', () => action(async () => {
+  const payload = {};
+  const environment = secretEnvironment();
+  if (environment) payload.environment = environment;
+  const version = Number($('secret-version').value.trim());
+  if (Number.isInteger(version) && version > 0) payload.version = version;
+  await api(`/v1/projects/${encodeURIComponent($('secret-project').value.trim())}/secrets/${encodeURIComponent($('secret-name').value.trim())}/revoke`, 'POST', payload);
+}, 'Secret or version revoked; new grants are blocked immediately.'));
+$('load-secret').addEventListener('click', async () => {
+  setMessage('');
+  try {
+    const environment = secretEnvironment();
+    const query = environment ? `?environment=${encodeURIComponent(environment)}` : '';
+    const secret = await api(`/v1/projects/${encodeURIComponent($('secret-project').value.trim())}/secrets/${encodeURIComponent($('secret-name').value.trim())}${query}`);
+    $('secret-metadata').textContent = JSON.stringify(secret, null, 2);
+  } catch (error) { $('secret-metadata').textContent = error.message; }
+});
+$('load-secret-refs').addEventListener('click', async () => {
+  setMessage('');
+  try {
+    const items = await api(`/v1/projects/${encodeURIComponent($('secret-project').value.trim())}/secret-references`);
+    textList($('secret-ref-list'), items, r => `${r.roleId}: ${r.name} [${r.environment}] ${r.configured ? 'configured' : 'missing'} (${r.state}, v${r.latestVersion})`);
+  } catch (error) { $('secret-ref-list').textContent = error.message; }
+});
+$('load-secret-grants').addEventListener('click', async () => {
+  setMessage('');
+  try {
+    const items = await api(`/v1/projects/${encodeURIComponent($('secret-project').value.trim())}/secret-grants`);
+    textList($('secret-grant-list'), items, g => `${g.createdAt}: ${g.name}[${g.environment}] v${g.version} ${g.purpose} job=${g.jobId} attempt=${g.attemptId} — ${g.status}, expires ${g.expiresAt}`);
+  } catch (error) { $('secret-grant-list').textContent = error.message; }
 });
 
 initial();
