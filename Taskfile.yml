@@ -29,8 +29,10 @@ tasks:
   validate:contracts:
     desc: Validate JSON Schema definitions and normalized event fixtures
     cmds:
-      - check-jsonschema --check-metaschema contracts/project/schema.json contracts/task/schema.json contracts/job/schema.json contracts/result/schema.json contracts/finding/schema.json contracts/event/normalized.schema.json integrations/n8n/configuration.schema.json
+      - check-jsonschema --check-metaschema contracts/project/schema.json contracts/task/schema.json contracts/job/schema.json contracts/result/schema.json contracts/finding/schema.json contracts/role/schema.json contracts/agent-policy/schema.json contracts/event/normalized.schema.json integrations/n8n/configuration.schema.json
       - check-jsonschema --schemafile contracts/event/normalized.schema.json tests/fixtures/n8n/telegram-approval-event.json tests/fixtures/n8n/forgejo-pr-event.json
+      - check-jsonschema --schemafile contracts/role/schema.json .agents/roles/*.yaml
+      - check-jsonschema --schemafile contracts/agent-policy/schema.json .agent-platform/agents.yml
       - yq -o=json . contracts/openapi.yaml > /dev/null
   validate:migrations:
     desc: Apply SQL migrations to a disposable PostgreSQL cluster
@@ -45,6 +47,7 @@ tasks:
     desc: Exercise OpenCode worker ChatGPT and DeepSeek paths, Forgejo and Actions fixtures
     cmds:
       - bash scripts/test-worker-fixture.sh
+      - bash scripts/test-agent-policy-fixture.sh
       - bash scripts/test-deepseek-worker-fixture.sh
       - bash tests/fixtures/opencode/m1-mock-success.sh
       - bash tests/fixtures/forgejo/m0-api.sh
@@ -56,12 +59,16 @@ tasks:
       - test -f project.yaml
       - test -f docs/product/roadmap.yaml
       - test -f docs/governance/policy.yaml
+  validate:protected-paths:
+    desc: Verify the independent protected-path hook rejects protected edits
+    cmds:
+      - bash scripts/test-protected-paths-hook.sh
   validate:packaging:
     desc: Build flake packages and evaluate service modules
     cmds:
       - nix flake check
   validate:fast:
-    deps: [validate:project, validate:specs, validate:contracts, validate:architecture, test, lint]
+    deps: [validate:project, validate:specs, validate:contracts, validate:architecture, validate:protected-paths, test, lint]
     desc: Run available fast checks
   validate:full:
     deps: [validate:fast, validate:migrations, validate:postgres, validate:integration]

@@ -65,7 +65,9 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if got := call("POST", "/v1/projects", "worker", projectInput{ID: "fixture", RepositoryURL: "https://example.invalid/fixture/repo", CredentialRef: "fixture", StableBranch: "main", SourceRevision: sha}).Code; got != 401 {
 		t.Fatalf("unauthorized project status %d", got)
 	}
-	if got := call("POST", "/v1/projects", "admin", projectInput{ID: "fixture", RepositoryURL: "https://example.invalid/fixture/repo", CredentialRef: "fixture", StableBranch: "main", SourceRevision: sha}).Code; got != 201 {
+	firstProject := policyProjectInput("fixture", "https://example.invalid/fixture/repo", sha)
+	firstProject.CredentialRef = "fixture"
+	if got := call("POST", "/v1/projects", "admin", firstProject).Code; got != 201 {
 		t.Fatalf("create project status %d", got)
 	}
 	def := json.RawMessage(`{"id":"bootstrap","revision":1,"projectId":"fixture","workloadKind":"development"}`)
@@ -84,7 +86,7 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 			t.Fatalf("invalid task definition status %d", got)
 		}
 	}
-	if got := call("POST", "/v1/models", "admin", modelInput{ID: "fixture-model", ModelSlug: "gpt-fixture", Enabled: true}); got.Code != 201 {
+	if got := call("POST", "/v1/models", "admin", policyModelInput("fixture-model", "", "gpt-fixture")); got.Code != 201 {
 		t.Fatalf("model status %d: %s", got.Code, got.Body.String())
 	}
 	if got := call("PUT", "/v1/projects/fixture/models/development", "admin", map[string]string{"modelId": "fixture-model"}); got.Code != 200 {
@@ -488,8 +490,8 @@ func TestPostgresBootstrapAndFencing(t *testing.T) {
 	if got := call("PUT", "/v1/models/second-model", "admin", map[string]any{"modelSlug": "gpt-updated", "enabled": false}).Code; got != 200 {
 		t.Fatalf("model disable status %d", got)
 	}
-	if got := call("POST", "/v1/workers/"+workerTwo+"/claim", otherWorker.WorkerToken, nil).Code; got != 409 {
-		t.Fatalf("disabled model claim status %d", got)
+	if got := call("POST", "/v1/workers/"+workerTwo+"/claim", otherWorker.WorkerToken, nil).Code; got != 204 {
+		t.Fatalf("open-issue job claim status %d", got)
 	}
 	var attempts int
 	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM attempts WHERE job_id=(SELECT id FROM jobs WHERE task_id='unmapped-task')`).Scan(&attempts); err != nil || attempts != 0 {

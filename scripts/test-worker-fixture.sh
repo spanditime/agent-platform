@@ -30,9 +30,10 @@ for _ in $(seq 1 50); do
   if curl -fsS http://127.0.0.1:39124/readyz >/dev/null 2>&1; then break; fi
   sleep 0.1
 done
-curl -fsS -X POST http://127.0.0.1:39124/v1/projects -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data "{\"id\":\"fixture\",\"repositoryUrl\":\"$fixture_dir/repo\",\"credentialRef\":\"none\",\"stableBranch\":\"main\",\"sourceRevision\":\"$baseline\"}" >/dev/null
+node scripts/fixture-agent-policy.mjs fixture "$fixture_dir/repo" "$baseline" "$fixture_dir/project.json"
+curl -fsS -X POST http://127.0.0.1:39124/v1/projects -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data-binary @"$fixture_dir/project.json" >/dev/null
 curl -fsS -X POST http://127.0.0.1:39124/v1/projects/fixture/tasks -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data "{\"id\":\"work\",\"revision\":1,\"sourceCommit\":\"$baseline\",\"bootstrap\":true,\"definition\":{\"id\":\"work\",\"revision\":1,\"projectId\":\"fixture\",\"scope\":\"Respond with one word\",\"workloadKind\":\"development\"}}" >/dev/null
-curl -fsS -X POST http://127.0.0.1:39124/v1/models -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data '{"id":"fixture-model","modelSlug":"gpt-5.3-codex","enabled":true}' >/dev/null
+curl -fsS -X POST http://127.0.0.1:39124/v1/models -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data '{"id":"fixture-model","modelSlug":"gpt-5.3-codex","enabled":true,"capabilities":["coding","tool-use","structured-output"]}' >/dev/null
 curl -fsS -X PUT http://127.0.0.1:39124/v1/projects/fixture/models/development -H "Authorization: Bearer $AP_ADMIN_TOKEN" -H 'Content-Type: application/json' --data '{"modelId":"fixture-model"}' >/dev/null
 ciphertext="$(node tests/fixtures/chatgpt/seed-local-connection.mjs)"
 psql -X -h "$fixture_dir" -p 55434 -d postgres -v ON_ERROR_STOP=1 -c "INSERT INTO chatgpt_connections(id,client_id,host_id,subject,email,scopes,token_ciphertext,expires_at,revision) VALUES('default','oaiapp_fixture','fixture','fixture','fixture@example.invalid',ARRAY['chatgpt.tokens.use.direct'],decode('$ciphertext','hex'),now()+interval '1 hour',1)" >/dev/null

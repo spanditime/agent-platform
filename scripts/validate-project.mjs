@@ -102,6 +102,50 @@ for (const name of roleFiles) {
   for (const id of role.relevantSkills?.planned ?? []) if (!skillIds.includes(id)) fail(`${name}: unlisted planned skill ${id}`);
 }
 unique(roleIds, 'role IDs');
+
+const capabilityVocabulary = new Set(['coding','planning','review','tool-use','structured-output','vision','long-context']);
+const validScope = value => typeof value === 'string' && value.length > 0 && !value.startsWith('/') && !value.includes('\\') && !value.includes('//') && !/[<>]/.test(value) && !value.split('/').includes('..');
+const checkRoleScopes = (role, label) => {
+  if (!role.capabilities || !Array.isArray(role.capabilities.requiredModel) || !role.capabilities.requiredModel.length) fail(label + ': missing capabilities.requiredModel');
+  for (const capability of role.capabilities?.requiredModel ?? []) if (!capabilityVocabulary.has(capability)) fail(label + ': unknown capability ' + capability);
+  if (!role.writeScopes || !Array.isArray(role.writeScopes.allowed)) fail(label + ': missing writeScopes.allowed');
+  if (!role.writeScopes || !Array.isArray(role.writeScopes.protected) || !role.writeScopes.protected.length) fail(label + ': missing writeScopes.protected');
+  for (const scope of [...(role.writeScopes?.allowed ?? []), ...(role.writeScopes?.protected ?? [])]) if (!validScope(scope)) fail(label + ': invalid path scope ' + scope);
+  if (role.readOnly && (role.writeScopes?.allowed ?? []).length) fail(label + ': read-only role must not declare allowed scopes');
+  if (!role.readOnly && !(role.writeScopes?.allowed ?? []).length) fail(label + ': non-read-only role must declare allowed write scopes');
+};
+for (const name of roleFiles) {
+  const role = yaml(path.join(roleDir, name));
+  checkRoleScopes(role, name);
+}
+const configuredPolicy = manifest.agents?.config;
+if (configuredPolicy) {
+  const agentPolicy = yaml(configuredPolicy);
+  if (agentPolicy.version !== 1) fail(configuredPolicy + ': version must be 1');
+  if (agentPolicy.runtime?.kind !== 'opencode') fail(configuredPolicy + ': runtime.kind must be opencode');
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(agentPolicy.runtime?.version ?? '')) fail(configuredPolicy + ': runtime.version must be pinned');
+  if (agentPolicy.runtime?.isolationProfile !== 'disposable-fixture') fail(configuredPolicy + ': unsupported isolation profile ' + agentPolicy.runtime?.isolationProfile);
+  if (agentPolicy.protectedPaths !== undefined) {
+    if (!Array.isArray(agentPolicy.protectedPaths) || !agentPolicy.protectedPaths.length) fail(configuredPolicy + ': protectedPaths must be a non-empty array when declared');
+    for (const scope of agentPolicy.protectedPaths ?? []) if (!validScope(scope)) fail(configuredPolicy + ': invalid protected path ' + scope);
+  }
+  const configuredAgents = agentPolicy.agents ?? {};
+  for (const roleId of roleIds) if (!configuredAgents[roleId]) fail(configuredPolicy + ': missing agent configuration for role ' + roleId);
+  for (const [roleId, agent] of Object.entries(configuredAgents)) {
+    const label = configuredPolicy + ' agents.' + roleId;
+    if (!roleIds.includes(roleId)) fail(label + ': unknown role');
+    for (const duplicate of ['requiredModel', 'allowedPaths', 'protectedPaths', 'readOnly']) {
+      if (duplicate in agent) fail(label + ': duplicate role field ' + duplicate + ' belongs in .agents/roles/' + roleId + '.yaml');
+    }
+    if (!Array.isArray(agent.tools) || !agent.tools.length) fail(label + ': missing tools');
+    if (!Array.isArray(agent.secretRefs)) fail(label + ': missing secretRefs');
+    if (!agent.policies?.work || !agent.policies?.sandbox) fail(label + ': missing work/sandbox policy');
+  }
+  for (const [kind, roleId] of Object.entries(agentPolicy.workloadRoles ?? {})) {
+    if (!['planning','development','bugfix'].includes(kind)) fail(configuredPolicy + ': unknown workload kind ' + kind);
+    if (!(agentPolicy.agents ?? {})[roleId]) fail(configuredPolicy + ': workload role not configured: ' + roleId);
+  }
+}
 for (const file of ['docs/governance/policy.yaml','docs/governance/audit-policy.yaml','docs/governance/improvement-policy.yaml','docs/product/goals.yaml']) yaml(file);
 const policy = yaml('docs/governance/policy.yaml');
 unique((policy.rules ?? []).map(rule => rule.id), 'governance rules');

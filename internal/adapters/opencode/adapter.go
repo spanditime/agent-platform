@@ -62,7 +62,9 @@ func (a *Adapter) ExecuteClaim(ctx context.Context, baseline, providerID, model,
 	result, runErr := a.Execute(ctx, baseline, provider+"/"+model, prompt)
 	result.Output = strings.ReplaceAll(result.Output, inferenceToken, "[REDACTED]")
 	result.ErrorOutput = strings.ReplaceAll(result.ErrorOutput, inferenceToken, "[REDACTED]")
-	if runErr != nil { runErr = errors.New(strings.ReplaceAll(runErr.Error(), inferenceToken, "[REDACTED]")) }
+	if runErr != nil {
+		runErr = errors.New(strings.ReplaceAll(runErr.Error(), inferenceToken, "[REDACTED]"))
+	}
 	return result, runErr
 }
 
@@ -107,12 +109,8 @@ func (a *Adapter) Execute(ctx context.Context, baseline, model, prompt string) (
 	out, stderr, exit, runErr := a.command(ctx, "opencode", "run", "--standalone", "--format", "json", "--model", model, prompt)
 	result := Result{BaselineCommit: baseline, ExecutableVersion: capability.Version, Output: out, ErrorOutput: stderr, ExitStatus: exit, Cancelled: ctx.Err() != nil}
 	result.ChangedFiles = []string{}
-	if changed, err := exec.Command("git", "-C", a.Workspace, "status", "--porcelain").Output(); err == nil {
-		for _, line := range strings.Split(strings.TrimSpace(string(changed)), "\n") {
-			if len(line) > 3 {
-				result.ChangedFiles = append(result.ChangedFiles, line[3:])
-			}
-		}
+	if changed, err := exec.Command("git", "-C", a.Workspace, "status", "--porcelain=v1", "-z").Output(); err == nil {
+		result.ChangedFiles = parsePorcelainZ(changed)
 	}
 	if head, err := exec.Command("git", "-C", a.Workspace, "rev-parse", "HEAD").Output(); err == nil {
 		result.HeadCommit = strings.TrimSpace(string(head))
@@ -121,6 +119,26 @@ func (a *Adapter) Execute(ctx context.Context, baseline, model, prompt string) (
 		return result, fmt.Errorf("OpenCode exit %d: %w", exit, runErr)
 	}
 	return result, ctx.Err()
+}
+
+func parsePorcelainZ(output []byte) []string {
+	entries := strings.Split(string(output), "\x00")
+	paths := []string{}
+	for i := 0; i < len(entries); i++ {
+		entry := entries[i]
+		if len(entry) < 4 {
+			continue
+		}
+		status := entry[:2]
+		paths = append(paths, entry[3:])
+		if status[0] == 'R' || status[0] == 'C' || status[1] == 'R' || status[1] == 'C' {
+			if i+1 < len(entries) && entries[i+1] != "" {
+				i++
+				paths = append(paths, entries[i])
+			}
+		}
+	}
+	return paths
 }
 
 func (a *Adapter) command(ctx context.Context, args ...string) (string, string, int, error) {

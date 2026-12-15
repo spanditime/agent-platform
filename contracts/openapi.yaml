@@ -49,6 +49,38 @@ components:
         credentialRef: {type: string}
         stableBranch: {type: string}
         sourceRevision: {type: string, pattern: '^[0-9a-f]{40,64}$'}
+        agentPolicy:
+          description: The repository-owned .agent-platform/agents.yml contents (raw YAML string or parsed JSON object); must be supplied with roles.
+          oneOf: [{type: string}, {type: object}]
+        roles:
+          type: object
+          description: Repository-owned role YAML documents keyed by role ID (raw YAML strings or parsed JSON objects).
+          additionalProperties:
+            oneOf: [{type: string}, {type: object}]
+    Model:
+      type: object
+      required: [id, providerId, modelSlug, enabled, revision, capabilityRevision]
+      properties:
+        id: {type: string}
+        providerId: {type: string}
+        modelSlug: {type: string}
+        enabled: {type: boolean}
+        capabilities:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum: [coding, planning, review, tool-use, structured-output, vision, long-context]
+        revision: {type: integer, minimum: 1}
+        capabilityRevision: {type: integer, minimum: 1}
+    ProtectedPathAuthorization:
+      type: object
+      required: [path, baseRevision, changeId]
+      additionalProperties: false
+      properties:
+        path: {type: string, description: Exact repository-relative protected path; no globs or traversal.}
+        baseRevision: {type: string, pattern: '^[0-9a-f]{40,64}$', description: Must equal the task sourceCommit.}
+        changeId: {type: string, description: Explicit approved change authorizing the named path.}
     BootstrapTask:
       type: object
       required: [id, revision, sourceCommit, bootstrap, definition]
@@ -62,6 +94,10 @@ components:
           required: [workloadKind]
           properties:
             workloadKind: {type: string, enum: [planning, development, bugfix]}
+            role: {type: string, description: Optional role ID; otherwise resolved from the project agent policy workloadRoles.}
+            protectedPathAuthorizations:
+              type: array
+              items: {$ref: '#/components/schemas/ProtectedPathAuthorization'}
     Approval:
       type: object
       required: [jobId, reviewedCommit, actorRef, source, evidence]
@@ -211,8 +247,53 @@ paths:
       operationId: setupStatus
       security: [{adminBearer: []}, {adminSession: []}]
       responses:
-        '200': {description: Ordered setup checklist derived from persisted configuration and storage without secrets}
+        '200': {description: Ordered setup checklist and open task/spec issue summaries derived from persisted configuration and storage without secrets}
         '401': {description: Unauthorized}
+  /v1/issues:
+    get:
+      operationId: listIssues
+      security: [{adminBearer: []}, {adminSession: []}]
+      parameters:
+        - {name: status, in: query, schema: {type: string, enum: [open, resolved]}}
+        - {name: kind, in: query, schema: {type: string, enum: [task, spec]}}
+        - {name: taskId, in: query, schema: {type: string}}
+        - {name: jobId, in: query, schema: {type: string}}
+        - {name: attemptId, in: query, schema: {type: string}}
+        - {name: projectId, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Persisted issues with stable IDs, severity, capability, evidence references and resolution metadata}
+        '401': {description: Unauthorized}
+  /v1/issues/{id}:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: getIssue
+      security: [{adminBearer: []}, {adminSession: []}]
+      responses:
+        '200': {description: Issue detail including evidence references (never credential values)}
+        '401': {description: Unauthorized}
+        '404': {description: Issue missing}
+  /v1/issues/{id}/resolve:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: resolveIssue
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution]
+              properties:
+                resolution: {type: string}
+                resultingRevision: {type: string}
+      responses:
+        '200': {description: Issue resolved with actor, resolution, timestamp and optional resulting revision}
+        '400': {description: Invalid resolution}
+        '401': {description: Unauthorized}
+        '403': {description: Missing CSRF proof}
+        '404': {description: Issue missing}
+        '409': {description: Issue already resolved}
   /v1/workers:
     get:
       operationId: listWorkers
@@ -306,21 +387,64 @@ paths:
   /v1/models:
     post:
       operationId: createModel
-      security: [{adminBearer: []}]
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, modelSlug, enabled]
+              properties:
+                id: {type: string}
+                providerId: {type: string}
+                modelSlug: {type: string}
+                enabled: {type: boolean}
+                capabilities:
+                  type: array
+                  uniqueItems: true
+                  items:
+                    type: string
+                    enum: [coding, planning, review, tool-use, structured-output, vision, long-context]
       responses:
-        '201': {description: Catalog model created}
+        '201': {description: Catalog model created with declared capabilities metadata and capabilityRevision}
+        '400': {description: Invalid model or unknown capability}
+        '401': {description: Unauthorized}
+        '403': {description: Missing CSRF proof}
+        '409': {description: Model exists}
     get:
       operationId: listModels
-      security: [{adminBearer: []}]
+      security: [{adminBearer: []}, {adminSession: []}]
       responses:
-        '200': {description: Catalog models}
+        '200': {description: Catalog models with declared capabilities, revisions and no secrets}
   /v1/models/{id}:
     parameters: [{name: id, in: path, required: true, schema: {type: string}}]
     put:
       operationId: updateModel
-      security: [{adminBearer: []}]
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [modelSlug, enabled]
+              properties:
+                providerId: {type: string}
+                modelSlug: {type: string}
+                enabled: {type: boolean}
+                capabilities:
+                  type: array
+                  uniqueItems: true
+                  items:
+                    type: string
+                    enum: [coding, planning, review, tool-use, structured-output, vision, long-context]
       responses:
-        '200': {description: Model updated and revision incremented}
+        '200': {description: Model updated, revision incremented and capabilityRevision incremented when capabilities change}
+        '400': {description: Invalid model or unknown capability}
+        '401': {description: Unauthorized}
+        '403': {description: Missing CSRF proof}
+        '404': {description: Model missing}
   /v1/projects/{id}/models:
     parameters: [{name: id, in: path, required: true, schema: {type: string}}]
     get:
@@ -426,8 +550,8 @@ paths:
       security: [{adminBearer: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProjectRegistration'}}}}
       responses:
-        '201': {description: Registered}
-        '400': {description: Invalid project}
+        '201': {description: Registered project; valid supplied role and agent policy snapshots are stored with revisions}
+        '400': {description: Invalid project, malformed/unknown role or capability, invalid path scope, unsupported runtime profile or missing policy detail}
         '401': {description: Unauthorized}
         '409': {description: Project exists}
     get:
@@ -462,7 +586,7 @@ paths:
       operationId: getTaskRevisions
       security: [{adminBearer: []}]
       responses:
-        '200': {description: Task revisions and job states}
+        '200': {description: Task revisions, job states and open task/spec issues referencing the task}
         '401': {description: Unauthorized}
         '404': {description: Task missing}
   /v1/approvals:
@@ -488,12 +612,12 @@ paths:
       operationId: claimJob
       security: [{workerBearer: []}]
       responses:
-        '200': {description: Fenced claim with immutable task, pinned model, baseline, attempt-scoped inference grant and optional loopback Git grant for Forgejo repositories}
-        '204': {description: No eligible job}
+        '200': {description: Fenced claim with immutable task, pinned role/project-policy/model/capability revisions and snapshots (allowed and protected write scopes, explicit protected-path authorizations, declared tools, secret references and policies), baseline, attempt-scoped inference grant and optional loopback Git grant for Forgejo repositories}
+        '204': {description: No eligible job (jobs with open issues are skipped)}
         '401': {description: Invalid, rotated or revoked worker token}
         '403': {description: Token belongs to a different worker UUID}
         '404': {description: Worker missing}
-        '409': {description: Worker is pending/paused, or model, provider or Git credential configuration is unavailable}
+        '409': {description: Worker pending/paused, missing/malformed agent policy or role, missing/disabled mapping or provider, model capability mismatch, or unavailable Git credentials; blocked claims include issueId}
   /v1/git/{id}/{path}:
     parameters:
       - {name: id, in: path, required: true, schema: {type: string}, description: Active attempt ID}
@@ -528,7 +652,7 @@ paths:
       security: [{workerBearer: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Completion'}}}}
       responses:
-        '200': {description: Attempt result recorded}
+        '200': {description: Attempt result recorded; protected-path/out-of-scope changed paths stop publication, mark the job failed/blocked and create idempotent issues (issueIds returned)}
         '400': {description: Invalid completion}
         '401': {description: Unauthorized}
         '409': {description: Stale lease or completion}
@@ -538,7 +662,7 @@ paths:
       operationId: getJob
       security: [{adminBearer: []}]
       responses:
-        '200': {description: Execution and integration state, including the linked pull request number when published}
+        '200': {description: Execution and integration state, linked pull request number when published, and open issues for the job}
         '401': {description: Unauthorized}
         '404': {description: Job missing}
   /v1/jobs/{id}/publish:
