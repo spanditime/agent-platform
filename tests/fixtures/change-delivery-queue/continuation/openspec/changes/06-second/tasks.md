@@ -1,0 +1,1 @@
+- [ ] 6.1 Next task <!-- agent-platform-task: dependsOn=05-first -->

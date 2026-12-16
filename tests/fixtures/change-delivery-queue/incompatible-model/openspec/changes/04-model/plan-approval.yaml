@@ -1,0 +1,5 @@
+apiVersion: platform/v1alpha1
+kind: PlanApproval
+change: 04-model
+approvedBy: human-reviewer
+approvedAt: "2026-12-16T12:00:00Z"

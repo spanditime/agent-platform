@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/spanditime/agent-platform/internal/adapters/forgejo"
-	gate "github.com/spanditime/agent-platform/internal/domain/integration"
 )
 
 type publicationInput struct {
@@ -92,7 +90,7 @@ func (a *api) publish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_forgejo_repository")
 		return
 	}
-	if !a.protectionVerified(r, provider, repo, base) {
+	if !a.protectionVerified(r.Context(), provider, repo, base) {
 		writeError(w, 409, "forgejo_protection_unverified")
 		return
 	}
@@ -138,6 +136,11 @@ func (a *api) publish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
+	_, err = a.db.Exec(r.Context(), `UPDATE delivery_queue SET state='awaiting_review',reason='awaiting independent CI and human approval',pull_request_number=$2,updated_at=now() WHERE job_id=$1`, r.PathValue("id"), pull.Number)
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
 	status := 200
 	if created {
 		status = 201
@@ -150,104 +153,37 @@ func (a *api) reconcile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, "forgejo_unavailable")
 		return
 	}
-	var repo, expectedHead, stableBranch string
-	var number int64
-	err = a.db.QueryRow(r.Context(), `SELECT forgejo_repository,pull_request_number,head_commit FROM pull_request_links WHERE job_id=$1`, r.PathValue("id")).Scan(&repo, &number, &expectedHead)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, 404, "publication_not_found")
-		return
-	}
+	obs, err := a.observeJob(r.Context(), r.PathValue("id"), provider)
 	if err != nil {
+		var apiErr *observedAPIError
+		if errors.As(err, &apiErr) {
+			writeError(w, apiErr.Status, apiErr.Code)
+			return
+		}
 		writeError(w, 500, "storage_error")
 		return
 	}
-	err = a.db.QueryRow(r.Context(), `SELECT p.stable_branch FROM jobs j JOIN task_definitions t ON t.id=j.task_id AND t.revision=j.task_revision JOIN projects p ON p.id=t.project_id WHERE j.id=$1`, r.PathValue("id")).Scan(&stableBranch)
-	if err != nil {
+	if err := a.recordReconcile(r.Context(), obs); err != nil {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	if !a.protectionVerified(r, provider, repo, stableBranch) {
-		writeError(w, 409, "forgejo_protection_unverified")
-		return
-	}
-	pull, err := provider.Pull(r.Context(), repo, number)
-	if err != nil {
-		writeError(w, 502, "forgejo_observation_failed")
-		return
-	}
-	reviews, err := provider.Reviews(r.Context(), repo, number)
-	if err != nil {
-		writeError(w, 502, "forgejo_review_observation_failed")
-		return
-	}
-	statuses, err := provider.Statuses(r.Context(), repo, pull.Head.SHA)
-	if err != nil {
-		writeError(w, 502, "forgejo_status_observation_failed")
-		return
-	}
-	approved := false
-	for _, review := range reviews {
-		if strings.EqualFold(review.State, "APPROVED") && review.CommitID == pull.Head.SHA {
-			approved = true
-			break
-		}
-	}
-	ci := false
-	var latest *forgejo.Status
-	for _, status := range statuses {
-		if status.Context == a.cfg.ForgejoCIContext && a.cfg.ForgejoCIContext != "" && (latest == nil || status.ID > latest.ID) {
-			copy := status
-			latest = &copy
-		}
-	}
-	if latest != nil && latest.State == "success" {
-		if a.cfg.ForgejoCIActor != "" {
-			ci = latest.Creator != nil && latest.Creator.Login == a.cfg.ForgejoCIActor
+	response := map[string]any{"integrationState": obs.State, "headCommit": obs.Pull.Head.SHA, "independentCI": obs.IndependentCI, "reviewApproved": obs.ReviewApproved, "apiApproval": obs.ApprovalHead == obs.Pull.Head.SHA, "merged": obs.Pull.Merged}
+	if obs.State == "merged" {
+		continuation, continuationErr := a.continueAfterMerge(r.Context(), obs.ProjectID)
+		if continuationErr != nil {
+			response["continuationError"] = "stable_branch_rescan_failed"
 		} else {
-			ci = latest.Creator == nil && strings.HasPrefix(latest.TargetURL, "/"+repo+"/actions/runs/")
+			response["continuation"] = continuation
 		}
 	}
-	var approvalHead string
-	err = a.db.QueryRow(r.Context(), `SELECT reviewed_commit FROM approvals WHERE job_id=$1 AND reviewed_commit=$2 ORDER BY observed_at DESC LIMIT 1`, r.PathValue("id"), pull.Head.SHA).Scan(&approvalHead)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, 500, "storage_error")
-		return
-	}
-	state := gate.Evaluate(gate.Observation{ExpectedHead: expectedHead, ActualHead: pull.Head.SHA, ApprovedHead: approvalHead, ReviewApproved: approved, IndependentCIPassed: ci, Merged: pull.Merged, MergedCommit: pull.MergeCommitSHA})
-	evidence, _ := json.Marshal(map[string]any{"repository": repo, "pullRequestNumber": number, "head": pull.Head.SHA, "statuses": statuses, "reviews": reviews})
-	tx, err := a.db.Begin(r.Context())
-	if err != nil {
-		writeError(w, 500, "storage_error")
-		return
-	}
-	defer tx.Rollback(r.Context())
-	if ci {
-		_, err = tx.Exec(r.Context(), `INSERT INTO validation_runs(id,job_id,source_commit,policy_revision,status,observed_at,evidence) VALUES($1,$2,$3,'bootstrap-v1','success',now(),$4) ON CONFLICT(id) DO NOTHING`, r.PathValue("id")+":"+pull.Head.SHA, r.PathValue("id"), pull.Head.SHA, evidence)
-		if err != nil {
-			writeError(w, 500, "storage_error")
-			return
-		}
-	}
-	if pull.Merged && pull.MergeCommitSHA != "" {
-		_, err = tx.Exec(r.Context(), `UPDATE pull_request_links SET merged_commit=$2 WHERE job_id=$1`, r.PathValue("id"), pull.MergeCommitSHA)
-		if err != nil {
-			writeError(w, 500, "storage_error")
-			return
-		}
-	}
-	_, err = tx.Exec(r.Context(), `UPDATE jobs SET integration_state=$2,updated_at=now() WHERE id=$1`, r.PathValue("id"), state)
-	if err != nil || tx.Commit(r.Context()) != nil {
-		writeError(w, 500, "storage_error")
-		return
-	}
-	writeJSON(w, 200, map[string]any{"integrationState": state, "headCommit": pull.Head.SHA, "independentCI": ci, "reviewApproved": approved, "apiApproval": approvalHead == pull.Head.SHA, "merged": pull.Merged})
+	writeJSON(w, 200, response)
 }
 
-func (a *api) protectionVerified(r *http.Request, provider *forgejo.Adapter, repo, branch string) bool {
+func (a *api) protectionVerified(ctx context.Context, provider *forgejo.Adapter, repo, branch string) bool {
 	if a.cfg.ForgejoCIContext == "" {
 		return false
 	}
-	protection, err := provider.Protection(r.Context(), repo, branch)
+	protection, err := provider.Protection(ctx, repo, branch)
 	if err != nil || !protection.ApplyToAdmins || !protection.EnableStatusCheck || protection.RequiredApprovals < 1 {
 		return false
 	}

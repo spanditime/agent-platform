@@ -8,6 +8,7 @@ The [implementation specification index](../agent-platform-spec.md) links the fu
 - [Decisions](decisions/README.md)
 - [Integration research](knowledge/external-integration-research.md)
 - [M1 disposable operator walkthrough](knowledge/m1-operator-walkthrough.md)
+- [Change delivery queue evidence](knowledge/change-delivery-queue.md)
 - [Governance policy views](governance/README.md)
 - [Active numbered OpenSpec iterations](../openspec/changes/)
 - [Archived changes and implementation logs](../openspec/changes/archive/)
