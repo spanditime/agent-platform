@@ -1,0 +1,67 @@
+# Local Docker Sandboxes (sbx) setup
+
+Local development helper only. It is not part of the worker execution path or a platform feature.
+
+## DeepSeek OpenCode sandbox
+
+The `opencode-deepseek/` declaration-only mixin extends Docker's `opencode` v3 workload:
+
+- allows egress to `api.deepseek.com:443`;
+- runs an install-phase setup script when the sandbox is created to write `~/.config/opencode/deepseek.json` and set `OPENCODE_CONFIG` in `/etc/sandbox-persistent.sh`;
+- configures OpenCode's `openai-compatible` provider with `baseURL: https://api.deepseek.com`, model limits (1M context / 384K output), and `DEEPSEEK_API_KEY`.
+
+The host keeps the real DeepSeek API key out of the sandbox via a custom sbx secret. Inside the sandbox `DEEPSEEK_API_KEY` contains only the sbx placeholder; the host proxy replaces the placeholder in outbound requests to `api.deepseek.com`.
+
+## Usage
+
+From the repository root:
+
+```bash
+export DEEPSEEK_API_KEY=...   # optional; sbx prompts if unset
+./sbx/setup-sbx.sh
+```
+
+The script:
+
+1. checks for an existing `DEEPSEEK_API_KEY` custom secret, otherwise stores one with `sbx secret set-custom --host api.deepseek.com --env DEEPSEEK_API_KEY`;
+2. validates the local mixin with `sbx kit validate`;
+3. runs `sbx run opencode --name agent-platform-deepseek --kit ./sbx/opencode-deepseek --kit-arg deepseek_model=... .`.
+
+To replace a regenerated key (prompts silently, or uses `DEEPSEEK_API_KEY` if set):
+
+```bash
+./sbx/setup-sbx.sh --update-key
+```
+
+The existing secret is updated in place with the same placeholder, so running sandboxes keep working.
+
+Override defaults with environment variables:
+
+- `SBX_NAME` (default `agent-platform-deepseek`)
+- `DEEPSEEK_MODEL` (default `deepseek-flash`)
+
+An existing sandbox keeps its original kit configuration. Remove it with `sbx rm agent-platform-deepseek` before relaunching after editing the kit, or pass a different `SBX_NAME`.
+
+## Syncing the repository
+
+The setup script bind-mounts the repository read-write into the sandbox, so edits made on the host or inside the sandbox are visible from the other side immediately.
+
+```bash
+./sbx/sync-sbx.sh          # reports the live bind mount
+./sbx/sync-sbx.sh push     # local -> sandbox workspace for non-mounted workspaces
+./sbx/sync-sbx.sh pull     # sandbox workspace -> local for non-mounted workspaces
+```
+
+`SBX_NAME` selects the sandbox (default `agent-platform-deepseek`).
+
+## Manual equivalent
+
+```bash
+printf '%s' "$DEEPSEEK_API_KEY" | sbx secret set-custom \
+  --host api.deepseek.com --env DEEPSEEK_API_KEY --value-stdin
+
+sbx run opencode --name agent-platform-deepseek \
+  --kit ./sbx/opencode-deepseek \
+  --kit-arg deepseek_model=deepseek-flash \
+  .
+```
