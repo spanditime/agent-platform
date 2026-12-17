@@ -55,6 +55,7 @@ tasks:
       - bash tests/fixtures/forgejo/bot-credentials.sh
       - bash tests/fixtures/secrets/external-service.sh
       - bash tests/fixtures/secrets/vault-kv.sh
+      - bash tests/fixtures/change-delivery-queue/queue-delivery.sh
   validate:architecture:
     desc: Check documentation and repository hygiene
     cmds:

@@ -1003,3 +1003,63 @@ paths:
         '400': {description: Invalid delivery or payload}
         '401': {description: Invalid signature}
         '503': {description: Webhook unavailable}
+  /v1/projects/{id}/scan:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: scanProjectChanges
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {revision: {type: string, pattern: '^[0-9a-f]{40,64}$'}}}}}}
+      responses:
+        '200': {description: Exact stable-branch projections rebuilt and queue board returned; parse errors are recorded as blockers}
+        '400': {description: Invalid scan request or revision}
+        '404': {description: Project not found}
+        '502': {description: Stable branch or Forgejo source unavailable}
+  /v1/projects/{id}/queue:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: getProjectQueue
+      security: [{adminBearer: []}, {adminSession: []}]
+      responses:
+        '200': {description: Active changes, tasks, readiness, blockers, active jobs/attempts, next eligible change and why nothing is running without secret values}
+        '404': {description: Project not found}
+  /v1/projects/{id}/queue/dispatch:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: dispatchProjectQueue
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      responses:
+        '200': {description: Deterministic dispatch result and updated queue board; respects concurrency, conflict keys and failure stops}
+        '404': {description: Project not found}
+        '409': {description: Project has not been scanned}
+  /v1/projects/{id}/blockers:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: listProjectBlockers
+      security: [{adminBearer: []}, {adminSession: []}]
+      parameters: [{name: status, in: query, schema: {type: string, enum: [open, resolved, all]}}]
+      responses:
+        '200': {description: Blocker projection rows with kind, reason, source revision and resolver fields}
+        '400': {description: Invalid status filter}
+  /v1/projects/{id}/blockers/{blockerId}/resolve:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: blockerId, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: resolveProjectBlocker
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [resolution], properties: {resolution: {type: string}}}}}}
+      responses:
+        '200': {description: Blocker resolved with human resolver and note; next scan re-evaluates readiness}
+        '400': {description: Invalid resolution}
+        '404': {description: Blocker not found}
+  /v1/jobs/{id}/merge:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: mergeApprovedJob
+      security: [{adminBearer: []}, {adminSession: []}, {csrfHeader: []}]
+      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {message: {type: string}}}}}}
+      responses:
+        '200': {description: Approved exact head merged through authorized Forgejo identity, delivery recorded and stable branch rescanned}
+        '403': {description: Missing recent re-authentication, CSRF or approval authority}
+        '409': {description: Integration gate is not approved or branch protection is unverified}
+        '502': {description: Forgejo merge or observation failed}

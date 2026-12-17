@@ -1,0 +1,64 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: OpenCode DeepSeek
+description: Configure the OpenCode workload to use the DeepSeek API with a custom sbx secret
+args:
+  deepseek_model:
+    default: deepseek-flash
+    pattern: '^[A-Za-z0-9._-]+$'
+    description: DeepSeek model ID exposed to OpenCode
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow:
+          - api.deepseek.com:443
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - command:
+            - sh
+            - -c
+            - |
+              set -eu
+              model='${{ kit.args.deepseek_model }}'
+              config_dir=/home/agent/.config/opencode
+              config_file="$config_dir/deepseek.json"
+              persistent_env=/etc/sandbox-persistent.sh
+              marker='# sbx opencode-deepseek'
+              mkdir -p "$config_dir"
+              cat >"$config_file" <<EOF
+              {
+                "\$schema": "https://opencode.ai/config.json",
+                "model": "deepseek/$model",
+                "providers": {
+                  "deepseek": {
+                    "name": "DeepSeek",
+                    "env": ["DEEPSEEK_API_KEY"],
+                    "package": "@opencode/ai/providers/openai-compatible",
+                    "settings": {
+                      "baseURL": "https://api.deepseek.com"
+                    },
+                    "models": {
+                      "$model": {
+                        "modelID": "$model",
+                        "name": "DeepSeek $model",
+                        "limit": {
+                          "context": 1000000,
+                          "output": 384000
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              EOF
+              chown 1000:1000 "$config_file"
+              chmod 0644 "$config_file"
+              touch "$persistent_env"
+              if ! grep -Fq "$marker" "$persistent_env"; then
+                printf '\n%s\nexport OPENCODE_CONFIG=%s\n' "$marker" "$config_file" >>"$persistent_env"
+              fi
+          user: "0"
+          description: Configure OpenCode to use the DeepSeek API

@@ -1,0 +1,1 @@
+- [ ] 1.1 Implement fixture <!-- agent-platform-task: conflictKeys=fixture; acceptance=fixture-passed -->

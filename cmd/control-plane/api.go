@@ -23,10 +23,15 @@ type api struct {
 	oauthMu      sync.Mutex
 	oauthPending map[string]oauthPending
 	oauthHTTP    *http.Client
+	queueSource  queueSource
 }
 
 func newAPI(db *pgxpool.Pool, cfg config.ControlPlane) http.Handler {
-	a := &api{db: db, cfg: cfg, oauthPending: map[string]oauthPending{}, oauthHTTP: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return newAPIWithQueueSource(db, cfg, nil)
+}
+
+func newAPIWithQueueSource(db *pgxpool.Pool, cfg config.ControlPlane, source queueSource) http.Handler {
+	a := &api{db: db, cfg: cfg, oauthPending: map[string]oauthPending{}, oauthHTTP: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, queueSource: source}
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"status": "alive"}) })
 	m.HandleFunc("GET /readyz", a.ready)
@@ -68,11 +73,17 @@ func newAPI(db *pgxpool.Pool, cfg config.ControlPlane) http.Handler {
 	m.HandleFunc("/v1/git/{id}/{path...}", a.proxyGit)
 	m.HandleFunc("POST /v1/projects/{id}/tasks", a.admin(a.createTask))
 	m.HandleFunc("GET /v1/tasks/{id}", a.admin(a.getTask))
+	m.HandleFunc("POST /v1/projects/{id}/scan", a.admin(a.scanChanges))
+	m.HandleFunc("GET /v1/projects/{id}/queue", a.admin(a.getQueue))
+	m.HandleFunc("POST /v1/projects/{id}/queue/dispatch", a.admin(a.dispatchQueue))
+	m.HandleFunc("GET /v1/projects/{id}/blockers", a.admin(a.listBlockers))
+	m.HandleFunc("POST /v1/projects/{id}/blockers/{blockerId}/resolve", a.admin(a.resolveBlocker))
 	m.HandleFunc("POST /v1/approvals", a.admin(a.createApproval))
 	m.HandleFunc("GET /v1/approvals", a.admin(a.listApprovals))
 	m.HandleFunc("GET /v1/jobs/{id}", a.admin(a.getJob))
 	m.HandleFunc("POST /v1/jobs/{id}/publish", a.admin(a.publish))
 	m.HandleFunc("POST /v1/jobs/{id}/reconcile", a.admin(a.reconcile))
+	m.HandleFunc("POST /v1/jobs/{id}/merge", a.adminSensitive(a.mergeJob))
 	m.HandleFunc("POST /v1/events/forgejo", a.forgejoEvent)
 	m.HandleFunc("POST /v1/workers", a.adminSensitive(a.createWorker))
 	m.HandleFunc("GET /v1/workers", a.admin(a.listWorkers))

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/spanditime/agent-platform/internal/adapters/forgejo"
 	"github.com/spanditime/agent-platform/internal/domain/agentpolicy"
+	"github.com/spanditime/agent-platform/internal/domain/changequeue"
 )
 
 const leaseDuration = 2 * time.Minute
@@ -505,7 +506,39 @@ func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err = tx.Exec(r.Context(), `UPDATE jobs SET execution_state=$2,integration_state=CASE WHEN $2='failed' THEN 'blocked' ELSE integration_state END,updated_at=now() WHERE id=$1`, jobID, state)
-	if err != nil || tx.Commit(r.Context()) != nil {
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	var queueID, queueChangeID, queueTaskID, queueRevision string
+	err = tx.QueryRow(r.Context(), `SELECT id,change_id,task_id,source_revision FROM delivery_queue WHERE job_id=$1 FOR UPDATE`, jobID).Scan(&queueID, &queueChangeID, &queueTaskID, &queueRevision)
+	if err == nil {
+		if state == "failed" {
+			kind := changequeue.BlockerValidationFailed
+			reason := "attempt validation failed"
+			if len(violations) > 0 {
+				kind = changequeue.BlockerPolicyDenied
+				reason = "policy denied protected path or write scope change"
+			}
+			if err := openQueueBlocker(r.Context(), tx, projectID, queueRevision, changequeue.Blocker{Kind: kind, ChangeID: queueChangeID, TaskID: queueTaskID, Reason: reason}); err != nil {
+				writeError(w, 500, "storage_error")
+				return
+			}
+			if _, err := tx.Exec(r.Context(), `UPDATE delivery_queue SET state='stopped',reason=$2,updated_at=now() WHERE id=$1`, queueID, kind+": "+reason); err != nil {
+				writeError(w, 500, "storage_error")
+				return
+			}
+		} else {
+			if _, err := tx.Exec(r.Context(), `UPDATE delivery_queue SET state='awaiting_review',reason='awaiting publication',updated_at=now() WHERE id=$1`, queueID); err != nil {
+				writeError(w, 500, "storage_error")
+				return
+			}
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	if tx.Commit(r.Context()) != nil {
 		writeError(w, 500, "storage_error")
 		return
 	}

@@ -191,6 +191,24 @@
     </section>
 
     <section>
+      <h2>Change delivery queue</h2>
+      <p class="hint">Scans the exact stable branch revision, projects active changes/tasks/blockers, and dispatches only eligible work. Blocker reasons never include secret values.</p>
+      <div class="row">
+        <div><label for="queue-project">Project ID</label><input id="queue-project" autocomplete="off"></div>
+        <div><label for="queue-revision">Optional exact stable revision</label><input id="queue-revision" autocomplete="off" placeholder="resolves stable branch when blank"></div>
+      </div>
+      <button id="scan-project" type="button">Scan stable branch</button>
+      <button id="load-queue" type="button">Load queue board</button>
+      <button id="dispatch-queue" type="button">Dispatch eligible work</button>
+      <div id="queue-board" class="status">Not loaded.</div>
+      <div class="row">
+        <div><label for="blocker-id">Open blocker ID</label><input id="blocker-id" autocomplete="off"></div>
+        <div><label for="blocker-resolution">Human resolution note</label><input id="blocker-resolution" autocomplete="off"></div>
+      </div>
+      <button id="resolve-blocker" type="button">Resolve blocker</button>
+    </section>
+
+    <section>
       <h2>Workers</h2>
       <label for="worker-id">Worker UUID (leave blank to generate)</label><input id="worker-id" autocomplete="off">
       <button id="create-worker" type="button">Create pending worker</button>

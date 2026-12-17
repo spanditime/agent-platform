@@ -170,6 +170,39 @@ async function refresh(clearMessage = true) {
     const workers = await api('/v1/workers');
     textList($('worker-list'), workers, w => `${w.id}: ${w.state} (${w.capabilities ? JSON.stringify(w.capabilities) : 'no capabilities'}${w.lastSeenAt ? ', last seen ' + w.lastSeenAt : ''})`);
   } catch (error) { $('worker-list').textContent = error.message; }
+
+  const queueProject = $('queue-project').value.trim();
+  if (queueProject) {
+    try {
+      renderQueueBoard(await api(`/v1/projects/${encodeURIComponent(queueProject)}/queue`));
+    } catch (error) { $('queue-board').textContent = error.message; }
+  }
+}
+
+function renderQueueBoard(board) {
+  const container = $('queue-board');
+  container.textContent = '';
+  if (!board.scanned) {
+    container.textContent = 'Not scanned yet.';
+    return;
+  }
+  const header = document.createElement('div');
+  header.textContent = `Stable revision ${board.sourceRevision} (${board.scanStatus}): next eligible ${board.nextEligibleChange || 'none'} — ${board.reason || 'no reason reported'}`;
+  container.appendChild(header);
+  const blockers = document.createElement('div');
+  blockers.textContent = `Open blockers (${board.blockers.length}): ` + (board.blockers.length ? board.blockers.map(b => `${b.id.slice(0, 8)} [${b.kind}] ${b.changeId || '-'}:${b.taskId || '-'} ${b.reason}`).join(' | ') : 'none');
+  container.appendChild(blockers);
+  for (const change of board.changes) {
+    const row = document.createElement('div');
+    row.className = 'status';
+    const tasks = change.tasks.map(t => `${t.taskId}${t.checked ? '[x]' : '[ ]'} ${t.queueState || 'n/a'}${t.jobId ? ' job=' + t.jobId : ''}${t.reason ? ' (' + t.reason + ')' : ''}`).join('; ');
+    const changeBlockers = change.blockers.map(b => `[${b.kind}] ${b.reason}${b.taskId ? ' @' + b.taskId : ''}`).join('; ');
+    row.textContent = `${change.changeId} — plan ${change.planStatus}, ${change.delivered ? 'delivered' : 'active'}, ${change.readiness.eligible ? 'eligible' : 'blocked'}${change.readiness.reason ? ' (' + change.readiness.reason + ')' : ''}; tasks: ${tasks || 'none'}; blockers: ${changeBlockers || 'none'}`;
+    container.appendChild(row);
+  }
+  const active = document.createElement('div');
+  active.textContent = `Active jobs (${board.activeJobs.length}): ` + (board.activeJobs.length ? board.activeJobs.map(j => `${j.jobId} ${j.changeId}:${j.taskId} ${j.state} execution=${j.executionState} integration=${j.integrationState}`).join(' | ') : 'none');
+  container.appendChild(active);
 }
 
 async function action(work, success) {
@@ -383,5 +416,28 @@ $('load-secret-grants').addEventListener('click', async () => {
     textList($('secret-grant-list'), items, g => `${g.createdAt}: ${g.name}[${g.environment}] v${g.version} ${g.purpose} job=${g.jobId} attempt=${g.attemptId} — ${g.status}, expires ${g.expiresAt}`);
   } catch (error) { $('secret-grant-list').textContent = error.message; }
 });
+$('scan-project').addEventListener('click', () => action(async () => {
+  const revision = $('queue-revision').value.trim();
+  const payload = revision ? { revision } : {};
+  const data = await api(`/v1/projects/${encodeURIComponent($('queue-project').value.trim())}/scan`, 'POST', payload);
+  renderQueueBoard(data.queue);
+}, 'Stable branch scanned.'));
+$('load-queue').addEventListener('click', async () => {
+  setMessage('');
+  try {
+    renderQueueBoard(await api(`/v1/projects/${encodeURIComponent($('queue-project').value.trim())}/queue`));
+  } catch (error) { $('queue-board').textContent = error.message; }
+});
+$('dispatch-queue').addEventListener('click', () => action(async () => {
+  const data = await api(`/v1/projects/${encodeURIComponent($('queue-project').value.trim())}/queue/dispatch`, 'POST', {});
+  renderQueueBoard(data.queue);
+}, 'Eligible work evaluated.'));
+$('resolve-blocker').addEventListener('click', () => action(async () => {
+  await api(`/v1/projects/${encodeURIComponent($('queue-project').value.trim())}/blockers/${encodeURIComponent($('blocker-id').value.trim())}/resolve`, 'POST', {
+    resolution: $('blocker-resolution').value.trim(),
+  });
+  $('blocker-id').value = '';
+  $('blocker-resolution').value = '';
+}, 'Blocker resolved; rescan to re-evaluate readiness.'));
 
 initial();

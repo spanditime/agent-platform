@@ -3,6 +3,7 @@ package forgejo
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,6 +55,28 @@ type Protection struct {
 	EnableStatusCheck   bool     `json:"enable_status_check"`
 	StatusCheckContexts []string `json:"status_check_contexts"`
 }
+type Branch struct {
+	Name   string `json:"name"`
+	Commit struct {
+		ID string `json:"id"`
+	} `json:"commit"`
+}
+type ContentEntry struct {
+	Type     string `json:"type"`
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Encoding string `json:"encoding"`
+	Content  string `json:"content"`
+}
+
+type HTTPError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("Forgejo API %d: %s", e.StatusCode, e.Message)
+}
 
 func New(base, authorization string) (*Adapter, error) {
 	u, err := url.Parse(base)
@@ -103,7 +126,7 @@ func (a *Adapter) request(ctx context.Context, method, path string, body any, ou
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return fmt.Errorf("Forgejo API %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
+		return &HTTPError{StatusCode: resp.StatusCode, Message: strings.TrimSpace(string(data))}
 	}
 	if output != nil {
 		return json.NewDecoder(resp.Body).Decode(output)
@@ -163,4 +186,89 @@ func (a *Adapter) CreateIssueComment(ctx context.Context, repo string, number in
 	var comment Comment
 	err := a.request(ctx, http.MethodPost, repo+"/issues/"+strconv.FormatInt(number, 10)+"/comments", map[string]string{"body": body}, &comment)
 	return comment, err
+}
+
+func escapeRepositoryPath(raw string) string {
+	parts := strings.Split(strings.Trim(raw, "/"), "/")
+	encoded := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			continue
+		}
+		encoded = append(encoded, url.PathEscape(part))
+	}
+	return strings.Join(encoded, "/")
+}
+
+func (a *Adapter) Branch(ctx context.Context, repo, branch string) (Branch, error) {
+	var result Branch
+	err := a.request(ctx, http.MethodGet, repo+"/branches/"+url.PathEscape(branch), nil, &result)
+	return result, err
+}
+
+// Contents lists a repository directory at an exact revision.
+func (a *Adapter) Contents(ctx context.Context, repo, path, ref string) ([]ContentEntry, error) {
+	var raw json.RawMessage
+	requestPath := repo + "/contents/" + escapeRepositoryPath(path) + "?ref=" + url.QueryEscape(ref)
+	if err := a.request(ctx, http.MethodGet, requestPath, nil, &raw); err != nil {
+		return nil, err
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil, errors.New("Forgejo contents path is not a directory")
+	}
+	var entries []ContentEntry
+	if err := json.Unmarshal(trimmed, &entries); err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
+// FileContent reads one file at an exact revision. A missing file returns
+// found=false, err=nil.
+func (a *Adapter) FileContent(ctx context.Context, repo, path, ref string) (string, bool, error) {
+	var raw json.RawMessage
+	requestPath := repo + "/contents/" + escapeRepositoryPath(path) + "?ref=" + url.QueryEscape(ref)
+	if err := a.request(ctx, http.MethodGet, requestPath, nil, &raw); err != nil {
+		var httpErr *HTTPError
+		if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return "", false, errors.New("Forgejo contents path is not a file")
+	}
+	var entry ContentEntry
+	if err := json.Unmarshal(trimmed, &entry); err != nil {
+		return "", false, err
+	}
+	if entry.Type != "" && entry.Type != "file" {
+		return "", false, errors.New("Forgejo contents path is not a file")
+	}
+	if entry.Encoding == "base64" || entry.Content != "" {
+		cleaned := strings.Map(func(r rune) rune {
+			if r == '\n' || r == '\r' || r == ' ' {
+				return -1
+			}
+			return r
+		}, entry.Content)
+		decoded, err := base64.StdEncoding.DecodeString(cleaned)
+		if err != nil {
+			return "", false, err
+		}
+		return string(decoded), true, nil
+	}
+	return "", true, nil
+}
+
+// MergePull merges an already human-approved pull request through the
+// configured authorized identity, pinned to the reviewed head commit.
+func (a *Adapter) MergePull(ctx context.Context, repo string, number int64, head, message string) error {
+	return a.request(ctx, http.MethodPost, repo+"/pulls/"+strconv.FormatInt(number, 10)+"/merge", map[string]any{
+		"Do":                "merge",
+		"head_commit_id":    head,
+		"MergeMessageField": message,
+	}, nil)
 }
