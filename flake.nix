@@ -76,6 +76,7 @@
               pkgs.git
               pkgs.go-task
               pkgs.nodejs_24
+              pkgs.pnpm
               pkgs.yq-go
               pkgs.check-jsonschema
               pkgs.postgresql_17

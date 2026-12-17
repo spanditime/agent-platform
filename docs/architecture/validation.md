@@ -16,4 +16,7 @@ Current M1 fixture status: `validate:fast` checks Go code, OpenSpec, contracts a
 | `task validate:architecture` | Checks repository hygiene and required documentation paths |
 | `task validate:fast` | Runs available Go, project, schema and documentation checks |
 | `task validate:integration` | Runs the disposable worker, provider, Forgejo and Actions delivery fixtures |
+| `task validate:compose` | Runs the Docker Compose core probe stack (optional `--with-vault`, `--with-runner`, `--with-n8n`, `--with-agents`, `--all` profiles) without an agent/model |
 | `task validate:full` | Runs every disposable local check available in this repository |
+
+The Docker Compose harness (`tests/compose/`) is the combined service-level probe suite: PostgreSQL 17 + migrations, pinned Forgejo 17.0.2, control plane, mock OpenAI-compatible provider, probe worker and seeded credential-free repositories, with profile-gated Vault, Forgejo Runner, n8n and worker startup smoke. Probes share the control-plane loopback namespace and use protocol probes rather than OpenCode or a live model; optional profiles are skipped and reported when not enabled. See [tests/compose/README.md](../../tests/compose/README.md) and the [compose test harness note](../knowledge/compose-test-harness.md).

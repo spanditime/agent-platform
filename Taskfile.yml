@@ -56,6 +56,10 @@ tasks:
       - bash tests/fixtures/secrets/external-service.sh
       - bash tests/fixtures/secrets/vault-kv.sh
       - bash tests/fixtures/change-delivery-queue/queue-delivery.sh
+  validate:compose:
+    desc: Run the Docker Compose test stack with probe-only integration tests
+    cmds:
+      - bash tests/compose/run.sh
   validate:architecture:
     desc: Check documentation and repository hygiene
     cmds:
