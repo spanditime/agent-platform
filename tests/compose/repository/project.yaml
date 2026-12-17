@@ -1,0 +1,45 @@
+apiVersion: platform/v1alpha1
+kind: Project
+metadata:
+  id: compose-fixture
+  name: Compose Fixture
+  description: Deterministic managed repository used by the Docker Compose probe stack
+repository:
+  stableBranch: main
+knowledge:
+  specificationProvider: openspec
+  specs: openspec/specs
+  changes: openspec/changes
+  tasks: planning/tasks
+  roadmap: docs/product/roadmap.yaml
+  architecture: docs/architecture
+  decisions: docs/decisions
+  lessons: docs/governance/lessons
+developmentEnvironment:
+  provider: nix-flake
+  flake: .
+  shell: default
+validation:
+  fast: [task, validate:fast]
+  full: [task, validate:full]
+  integration: [task, validate:integration]
+  architecture: [task, validate:architecture]
+  specs: [task, validate:specs]
+execution:
+  profile: disposable-fixture
+  supportedProfiles: [disposable-fixture]
+  maxParallelAgents: 1
+applicationEnvironment:
+  provider: none
+agents:
+  roles: .agents/roles
+  config: .agent-platform/agents.yml
+  skills: [.agents/skills]
+governance:
+  policy: docs/governance/policy.yaml
+  auditPolicy: docs/governance/audit-policy.yaml
+  improvementPolicy: docs/governance/improvement-policy.yaml
+speculation:
+  enabled: false
+  maxDepth: 1
+  maxPendingChanges: 2

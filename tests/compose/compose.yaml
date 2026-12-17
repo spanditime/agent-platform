@@ -1,0 +1,367 @@
+name: ${COMPOSE_PROJECT_NAME:-agent-platform-compose}
+
+x-probe-build: &probe-build
+  context: ../..
+  dockerfile: tests/compose/Dockerfile
+  target: probe
+
+x-control-plane-env: &control-plane-env
+  AP_DATABASE_URL: postgresql://fixture:compose-test-password-123@postgres:5432/agent_platform?sslmode=disable
+  AP_LISTEN_ADDR: 127.0.0.1:8080
+  AP_ADMIN_TOKEN: compose-fixture-admin
+  AP_CHATGPT_CREDENTIAL_KEY: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+  AP_FORGEJO_URL: http://forgejo:3000
+  AP_FORGEJO_AUTHORIZATION_FILE: /state/forgejo-authorization
+  AP_FORGEJO_CI_ACTOR: fixture
+  AP_FORGEJO_CI_CONTEXT: ci/test
+  AP_FORGEJO_COMMIT_NAME: Agent Platform Service
+  AP_FORGEJO_COMMIT_EMAIL: agent-service@example.invalid
+  AP_FORGEJO_WEBHOOK_SECRET: compose-webhook-secret-test
+
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_USER: fixture
+      POSTGRES_PASSWORD: compose-test-password-123
+      POSTGRES_DB: agent_platform
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fixture -d agent_platform"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  migrate:
+    image: postgres:17.6-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: compose-test-password-123
+    volumes:
+      - ../../migrations:/migrations:ro
+    command:
+      - sh
+      - -ec
+      - |
+        psql -X -h postgres -U fixture -d agent_platform -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS schema_migrations(name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())" >/dev/null
+        for f in /migrations/*.up.sql; do
+          name=$$(basename "$$f")
+          if [ "$$(psql -X -h postgres -U fixture -d agent_platform -tAc "SELECT 1 FROM schema_migrations WHERE name='$$name'")" != "1" ]; then
+            psql -X -h postgres -U fixture -d agent_platform -v ON_ERROR_STOP=1 -f "$$f" >/dev/null
+            psql -X -h postgres -U fixture -d agent_platform -v ON_ERROR_STOP=1 -c "INSERT INTO schema_migrations(name) VALUES ('$$name')" >/dev/null
+          fi
+        done
+    restart: "no"
+
+  forgejo:
+    image: kleen/forgejo:17.0.2
+    environment:
+      APP_NAME: Agent Platform Compose Fixture
+      RUN_MODE: prod
+      RUN_USER: git
+      HTTP_PORT: "3000"
+      ROOT_URL: http://forgejo:3000/
+      DISABLE_SSH: "true"
+      INSTALL_LOCK: "true"
+      SECRET_KEY: compose-forgejo-secret-not-production
+      DB_TYPE: sqlite3
+      DISABLE_REGISTRATION: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/v1/version >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    volumes:
+      - forgejo-data:/var/lib/gitea
+
+  forgejo-seed:
+    image: kleen/forgejo:17.0.2
+    entrypoint: ["/bin/sh", "/seed/seed.sh"]
+    depends_on:
+      forgejo:
+        condition: service_healthy
+    environment:
+      STATE_DIR: /state
+      FIXTURE_REPO: /fixture-repository
+      FORGEJO_URL: http://forgejo:3000
+    volumes:
+      - forgejo-data:/var/lib/gitea
+      - ${COMPOSE_STATE_DIR:?set COMPOSE_STATE_DIR}:/state
+      - ./repository:/fixture-repository:ro
+      - ./seed.sh:/seed/seed.sh:ro
+    restart: "no"
+
+  mock-inference:
+    build: *probe-build
+    command: ["mock-inference"]
+    network_mode: "service:control-plane"
+    depends_on:
+      control-plane:
+        condition: service_healthy
+    environment:
+      LISTEN_ADDR: 127.0.0.1:9090
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/healthz >/dev/null || curl -fsS http://127.0.0.1:9090/healthz >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  control-plane:
+    build:
+      context: ../..
+      dockerfile: tests/compose/Dockerfile
+      target: control-plane
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      forgejo-seed:
+        condition: service_completed_successfully
+    environment: *control-plane-env
+    volumes:
+      - ${COMPOSE_STATE_DIR:?set COMPOSE_STATE_DIR}:/state:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  probe-worker:
+    build: *probe-build
+    command: ["worker-daemon"]
+    network_mode: "service:control-plane"
+    depends_on:
+      control-plane:
+        condition: service_healthy
+    environment:
+      STATE_DIR: /state
+      CONTROL_PLANE_URL: http://127.0.0.1:8080
+    volumes:
+      - ${COMPOSE_STATE_DIR:?set COMPOSE_STATE_DIR}:/state
+
+  probe:
+    build: *probe-build
+    command: ["all"]
+    network_mode: "service:control-plane"
+    depends_on:
+      control-plane:
+        condition: service_healthy
+      probe-worker:
+        condition: service_started
+    environment:
+      STATE_DIR: /state
+      FIXTURE_REPOSITORY_DIR: /fixture-repository
+      CONTROL_PLANE_URL: http://127.0.0.1:8080
+      MOCK_PROVIDER_URL: http://127.0.0.1:9090
+      FORGEJO_URL: http://forgejo:3000
+    volumes:
+      - ${COMPOSE_STATE_DIR:?set COMPOSE_STATE_DIR}:/state
+      - ./repository:/fixture-repository:ro
+
+  # Optional profile: Vault-backed secret broker probe on an isolated database.
+  migrate-vault:
+    profiles: ["vault"]
+    image: postgres:17.6-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: compose-test-password-123
+    volumes:
+      - ../../migrations:/migrations:ro
+    command:
+      - sh
+      - -ec
+      - |
+        psql -X -h postgres -U fixture -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE agent_platform_vault" >/dev/null 2>&1 || true
+        psql -X -h postgres -U fixture -d agent_platform_vault -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS schema_migrations(name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())" >/dev/null
+        for f in /migrations/*.up.sql; do
+          name=$$(basename "$$f")
+          if [ "$$(psql -X -h postgres -U fixture -d agent_platform_vault -tAc "SELECT 1 FROM schema_migrations WHERE name='$$name'")" != "1" ]; then
+            psql -X -h postgres -U fixture -d agent_platform_vault -v ON_ERROR_STOP=1 -f "$$f" >/dev/null
+            psql -X -h postgres -U fixture -d agent_platform_vault -v ON_ERROR_STOP=1 -c "INSERT INTO schema_migrations(name) VALUES ('$$name')" >/dev/null
+          fi
+        done
+    restart: "no"
+
+  vault:
+    profiles: ["vault"]
+    image: hashicorp/vault:1.19.0
+    cap_add: [IPC_LOCK]
+    network_mode: "service:control-plane-vault"
+    depends_on:
+      control-plane-vault:
+        condition: service_healthy
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: compose-vault-token
+      VAULT_DEV_LISTEN_ADDRESS: 127.0.0.1:8200
+    command: ["server", "-dev", "-dev-root-token-id=compose-vault-token", "-dev-listen-address=127.0.0.1:8200"]
+    healthcheck:
+      test: ["CMD-SHELL", "VAULT_ADDR=http://127.0.0.1:8200 vault status >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  control-plane-vault:
+    profiles: ["vault"]
+    build:
+      context: ../..
+      dockerfile: tests/compose/Dockerfile
+      target: control-plane
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate-vault:
+        condition: service_completed_successfully
+      forgejo-seed:
+        condition: service_completed_successfully
+    environment:
+      <<: *control-plane-env
+      AP_DATABASE_URL: postgresql://fixture:compose-test-password-123@postgres:5432/agent_platform_vault?sslmode=disable
+      AP_SECRET_BACKEND: vault
+      AP_VAULT_ADDR: http://127.0.0.1:8200
+      AP_VAULT_TOKEN: compose-vault-token
+      AP_VAULT_MOUNT: secret
+      AP_VAULT_PATH_PREFIX: agent-platform
+    volumes:
+      - ${COMPOSE_STATE_DIR:?set COMPOSE_STATE_DIR}:/state:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mock-inference-vault:
+    profiles: ["vault"]
+    build: *probe-build
+    command: ["mock-inference"]
+    network_mode: "service:control-plane-vault"
+    depends_on:
+      control-plane-vault:
+        condition: service_healthy
+    environment:
+      LISTEN_ADDR: 127.0.0.1:9090
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/healthz >/dev/null || curl -fsS http://127.0.0.1:9090/healthz >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  probe-vault:
+    profiles: ["vault"]
+    build: *probe-build
+    command: ["vault-probe"]
+    network_mode: "service:control-plane-vault"
+    depends_on:
+      control-plane-vault:
+        condition: service_healthy
+      mock-inference-vault:
+        condition: service_healthy
+    environment:
+      STATE_DIR: /state
+      FIXTURE_REPOSITORY_DIR: /fixture-repository
+      CONTROL_PLANE_URL: http://127.0.0.1:8080
+      MOCK_PROVIDER_URL: http://127.0.0.1:9090
+      FORGEJO_URL: http://forgejo:3000
+    volumes:
+      - ${COMPOSE_STATE_DIR:?set COMPOSE_STATE_DIR}:/state
+      - ./repository:/fixture-repository:ro
+
+  # Optional profile: Forgejo Runner workflow probe.
+  runner-seed:
+    profiles: ["runner"]
+    image: kleen/forgejo:17.0.2
+    entrypoint: ["/bin/sh", "/seed/runner-seed.sh"]
+    depends_on:
+      forgejo:
+        condition: service_healthy
+      forgejo-seed:
+        condition: service_completed_successfully
+    environment:
+      STATE_DIR: /state
+      FORGEJO_URL: http://forgejo:3000
+    volumes:
+      - forgejo-data:/var/lib/gitea
+      - ${COMPOSE_STATE_DIR:?set COMPOSE_STATE_DIR}:/state
+      - ./runner-seed.sh:/seed/runner-seed.sh:ro
+    restart: "no"
+
+  forgejo-runner:
+    profiles: ["runner"]
+    image: kleen/forgejo-runner:12.10.1
+    depends_on:
+      runner-seed:
+        condition: service_completed_successfully
+      forgejo:
+        condition: service_healthy
+    entrypoint: ["/bin/forgejo-runner"]
+    command: ["daemon", "-c", "/state/runner.yml"]
+    volumes:
+      - ${COMPOSE_STATE_DIR:?set COMPOSE_STATE_DIR}:/state:ro
+    restart: unless-stopped
+
+  probe-runner:
+    profiles: ["runner"]
+    build: *probe-build
+    command: ["runner-probe"]
+    depends_on:
+      forgejo:
+        condition: service_healthy
+      forgejo-runner:
+        condition: service_started
+    environment:
+      STATE_DIR: /state
+      FORGEJO_URL: http://forgejo:3000
+    volumes:
+      - ${COMPOSE_STATE_DIR:?set COMPOSE_STATE_DIR}:/state
+
+  # Optional profile: n8n availability/config probe.
+  n8n:
+    profiles: ["n8n"]
+    image: n8nio/n8n:1.94.1
+    environment:
+      N8N_PORT: "5678"
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_USER_FOLDER: /tmp/n8n
+    healthcheck:
+      test: ["CMD-SHELL", "node -e 'fetch(\"http://127.0.0.1:5678/healthz\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  probe-n8n:
+    profiles: ["n8n"]
+    build: *probe-build
+    command: ["n8n-probe"]
+    depends_on:
+      n8n:
+        condition: service_healthy
+    environment:
+      N8N_URL: http://n8n:5678
+    restart: "no"
+
+  # Optional profile: worker image definitions and placeholder startup smoke.
+  agent-worker:
+    profiles: ["agents"]
+    build:
+      context: ../..
+      dockerfile: tests/compose/Dockerfile
+      target: agent-worker
+    restart: "no"
+
+  environment-worker:
+    profiles: ["agents"]
+    build:
+      context: ../..
+      dockerfile: tests/compose/Dockerfile
+      target: environment-worker
+    restart: "no"
+
+volumes:
+  postgres-data:
+  forgejo-data:

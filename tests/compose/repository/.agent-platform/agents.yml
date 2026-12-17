@@ -1,0 +1,16 @@
+version: 1
+runtime:
+  kind: opencode
+  version: 2.4.1
+  isolationProfile: disposable-fixture
+workloadRoles:
+  planning: developer
+  development: developer
+  bugfix: developer
+agents:
+  developer:
+    tools: [read, edit, write, bash, glob, grep]
+    secretRefs: [compose-secret]
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1
