@@ -7,10 +7,11 @@
 
 ## 2. Installation and project registration
 
-- [ ] 2.1 Complete first boot and the admin console sequence on a clean database with distinct administrator, integration, encryption, provider, Forgejo, worker and bot credentials.
-- [ ] 2.2 Register this repository at the exact stable revision with its manifest, `.agent-platform/agents.yml`, developer role, coding-capable model mapping and confined worker profile.
-- [ ] 2.3 Create a worker UUID/token, start the worker, activate it and verify it claims only after activation. Confirm the token remains outside the repository and logs.
-- [ ] 2.4 Create a project bot identity/API key and verify it can create a request, push a feature branch and comment but cannot approve or merge.
+- [ ] 2.1 Verify the existing NixOS modules (`nixosModules.control-plane` and `nixosModules.agent-worker`) with a minimal deployment (`nix flake check` plus a real minimal host), and record the operator runbook for the Forgejo/runner/branch-protection/credentials infrastructure that is provisioned externally.
+- [ ] 2.2 Complete first boot and the admin console sequence on a clean database with distinct administrator, integration, encryption, provider, Forgejo, worker and bot credentials.
+- [ ] 2.3 Register this repository at the exact stable revision with its manifest, `.agent-platform/agents.yml`, developer role, coding-capable model mapping and confined worker profile.
+- [ ] 2.4 Create a worker UUID/token, start the worker, activate it and verify it claims only after activation. Confirm the token remains outside the repository and logs.
+- [ ] 2.5 Create a project bot identity/API key and verify it can create a request, push a feature branch and comment but cannot approve or merge.
 
 ## 3. Queue discovery and execution
 

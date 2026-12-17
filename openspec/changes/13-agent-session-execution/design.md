@@ -36,7 +36,7 @@ The worker, not the agent, pushes. The agent holds no stable-branch credentials.
 
 ## Declared validity checks
 
-The repository declares its pre-commit checks in `project.yaml` under `validation` (extended with a `preCommit` / before_scripts entry). The worker runs them inside the sandbox at the attempt's revision and only publishes a passing revision. A missing required check fails closed.
+The repository declares a lightweight, separate pre-commit check list in `project.yaml` under `validation.preCommit` (a `before_scripts` command list), distinct from the full `validation` map. It should be fast enough to run repeatedly in the fix loop (format, build, targeted unit tests), while the full `validation` targets remain the L2 independent-CI checks. The worker runs `validation.preCommit` inside the sandbox at the attempt's revision and only publishes a passing revision. A missing required pre-commit list (when the execution profile requires checks) fails closed.
 
 ## Fix loop and limits
 
@@ -50,6 +50,6 @@ A failed check returns the error to the agent as new session context; the agent 
 
 ## Open research
 
-- Exact `project.yaml` shape for `before_scripts` and the fix-attempt limit.
-- Whether the pre-commit checks run in-sandbox only, or also against the worker's own checkout.
-- How the fix-attempt limit interacts with the scheduler's retry policy (transient vs permanent failures).
+- Exact `project.yaml` shape for `validation.preCommit` and the fix-attempt limit (schema lives in `contracts/project/schema.json`).
+- Whether the pre-commit checks run in-sandbox only, or also against the worker's own checkout (lean toward in-sandbox, since the sandbox is the execution boundary).
+- How the fix-attempt limit interacts with the scheduler's retry policy: a pre-commit failure is a *permanent within-attempt* failure (surfaced to the agent for a fix), not a transient scheduler retry; decide where the boundary is recorded so the scheduler does not re-dispatch the same task as a new attempt after the limit is reached.

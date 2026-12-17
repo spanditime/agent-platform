@@ -11,9 +11,9 @@
 
 ## 3. Pre-commit checks and fix loop
 
-- [ ] 3.1 Define the `before_scripts` / pre-commit validity-check declaration in `project.yaml` and the schema.
-- [ ] 3.2 Run the declared checks in-sandbox before publishing; return the error to the agent on failure and re-run after a fix commit.
-- [ ] 3.3 Implement the fix-attempt limit; stop with the last error when reached.
+- [ ] 3.1 Define the lightweight, separate `validation.preCommit` (`before_scripts`) declaration in `project.yaml` and `contracts/project/schema.json`, distinct from the full `validation` map.
+- [ ] 3.2 Run the declared pre-commit checks in-sandbox before publishing; return the error to the agent on failure and re-run after a fix commit.
+- [ ] 3.3 Implement the fix-attempt limit; stop with the last error when reached, and record a permanent (non-retryable) result so the scheduler does not re-dispatch the same task as a new attempt.
 
 ## 4. Verification and handoff
 
