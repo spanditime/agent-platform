@@ -1,6 +1,6 @@
 # Docker Compose test harness evidence
 
-Status: implemented on branch `06b-docker-compose-test-harness`, 2026-12-17. Pending independent human Git review, spec sync and archive.
+Status: implemented on branch `06b-docker-compose-test-harness`, synced into `openspec/specs/compose-test-harness/spec.md` and archived as `openspec/changes/archive/2026-12-17-06b-docker-compose-test-harness/`, 2026-12-17. Human Git review and merge remain required.
 
 ## Verified service pins (Docker Engine 29.10.2, Docker Compose v5.8.1, 2026-12-17)
 

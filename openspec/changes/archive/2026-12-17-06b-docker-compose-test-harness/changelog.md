@@ -31,3 +31,8 @@ Material limitations and skipped checks:
 - Existing live Forgejo/runner fixtures and live OpenCode/DeepSeek/real agent execution were not run in this iteration; compose probes intentionally use mock inference and protocol probes instead of an agent/model. Existing opt-in fixtures remain for those integrations.
 - Forgejo Runner is verified in host-label mode only; Vault is dev-mode KV v2 only; n8n is health/settings only; admin console is HTTP/asset tested without live browser automation.
 - Image pins/behavior need independent verification on CI hosts and human Git review before sync/archive.
+
+## 2026-12-17 — Spec sync and archive
+
+- Synced the six `compose-test-harness` requirements (`REQ-TST-001` through `REQ-TST-006`) into `openspec/specs/compose-test-harness/spec.md`.
+- Archived as `openspec/changes/archive/2026-12-17-06b-docker-compose-test-harness/` and updated roadmap and evidence links. Human Git review and merge of branch `06b-docker-compose-test-harness` remain required.
