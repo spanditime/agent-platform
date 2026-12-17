@@ -601,6 +601,9 @@ func redeemSecretGrant(ctx context.Context, c client, grantID, grantToken string
 func testStepDirName(name string) string {
 	var b strings.Builder
 	for _, r := range name {
+		if r >= 'A' && r <= 'Z' {
+			r += 'a' - 'A'
+		}
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			b.WriteRune(r)
 		} else {

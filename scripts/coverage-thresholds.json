@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "description": "Coverage baselines and critical-package floors for 06c-product-test-coverage-stabilization. See docs/decisions/0010-product-test-coverage-gates.md and docs/knowledge/test-coverage.md.",
+  "suites": {
+    "unit": {
+      "baselineTotal": 18.4,
+      "criticalFloors": {
+        "internal/domain/agentpolicy": 90,
+        "internal/domain/changequeue": 95,
+        "internal/domain/integration": 95,
+        "internal/domain/projectbot": 95,
+        "internal/domain/projectsecret": 95
+      },
+      "baselinePackages": {
+        "cmd/agent-worker": 38.19,
+        "cmd/control-plane": 6.52,
+        "cmd/environment-worker": 0,
+        "internal/adapters/environments": 100,
+        "internal/adapters/forgejo": 74.57,
+        "internal/adapters/opencode": 62.16,
+        "internal/adapters/vault": 95.23,
+        "internal/config": 93.67,
+        "internal/domain/agentpolicy": 92.01,
+        "internal/domain/changequeue": 98.37,
+        "internal/domain/integration": 100,
+        "internal/domain/projectbot": 100,
+        "internal/domain/projectsecret": 100,
+        "internal/store/postgres": 30,
+        "internal/worker/runtime": 77.77,
+        "internal/worker/secretboundary": 84.44,
+        "internal/worker/workspace": 0,
+        "tests/compose/probe": 0
+      }
+    },
+    "postgres": {
+      "baselineTotal": 68.35,
+      "criticalFloors": {
+        "cmd/control-plane": 65
+      },
+      "baselinePackages": {
+        "cmd/control-plane": 68.35
+      }
+    },
+    "merged": {
+      "baselineTotal": 60.13,
+      "criticalFloors": {
+        "cmd/control-plane": 65,
+        "internal/domain/agentpolicy": 90,
+        "internal/domain/changequeue": 95,
+        "internal/domain/integration": 95,
+        "internal/domain/projectbot": 95,
+        "internal/domain/projectsecret": 95
+      },
+      "baselinePackages": {
+        "cmd/agent-worker": 38.19,
+        "cmd/control-plane": 69.18,
+        "cmd/environment-worker": 0,
+        "internal/adapters/environments": 100,
+        "internal/adapters/forgejo": 74.57,
+        "internal/adapters/opencode": 62.16,
+        "internal/adapters/vault": 95.23,
+        "internal/config": 93.67,
+        "internal/domain/agentpolicy": 92.01,
+        "internal/domain/changequeue": 98.37,
+        "internal/domain/integration": 100,
+        "internal/domain/projectbot": 100,
+        "internal/domain/projectsecret": 100,
+        "internal/store/postgres": 30,
+        "internal/worker/runtime": 77.77,
+        "internal/worker/secretboundary": 84.44,
+        "internal/worker/workspace": 0,
+        "tests/compose/probe": 0
+      }
+    }
+  }
+}
