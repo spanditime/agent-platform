@@ -10,6 +10,8 @@ The `opencode-deepseek/` declaration-only mixin extends Docker's `opencode` v3 w
 - runs an install-phase setup script when the sandbox is created to write `~/.config/opencode/deepseek.json` and set `OPENCODE_CONFIG` in `/etc/sandbox-persistent.sh`;
 - configures OpenCode's `openai-compatible` provider with `baseURL: https://api.deepseek.com`, model limits (1M context / 384K output), and `DEEPSEEK_API_KEY`.
 
+The setup script also adds the pinned published [`nix-direnv-kit`](https://github.com/matthisk/nix-direnv-kit) mixin (`docker.io/matthisk/nix-direnv-kit:0.2.0`), which provides single-user Nix with flakes, direnv and nix-direnv. The repo's `.envrc` (`use flake`) is then loaded automatically in agent bash commands and interactive shells. Override the kit reference with `NIX_DIRENV_KIT_REF`.
+
 The host keeps the real DeepSeek API key out of the sandbox via a custom sbx secret. Inside the sandbox `DEEPSEEK_API_KEY` contains only the sbx placeholder; the host proxy replaces the placeholder in outbound requests to `api.deepseek.com`.
 
 ## Usage
@@ -25,7 +27,7 @@ The script:
 
 1. checks for an existing `DEEPSEEK_API_KEY` custom secret, otherwise stores one with `sbx secret set-custom --host api.deepseek.com --env DEEPSEEK_API_KEY`;
 2. validates the local mixin with `sbx kit validate`;
-3. runs `sbx run opencode --name agent-platform-deepseek --kit ./sbx/opencode-deepseek --kit-arg deepseek_model=... .`.
+3. runs `sbx run opencode --name agent-platform-deepseek --kit ./sbx/opencode-deepseek --kit docker.io/matthisk/nix-direnv-kit:0.2.0 --kit-arg deepseek_model=... .`.
 
 To replace a regenerated key (prompts silently, or uses `DEEPSEEK_API_KEY` if set):
 
@@ -39,8 +41,15 @@ Override defaults with environment variables:
 
 - `SBX_NAME` (default `agent-platform-deepseek`)
 - `DEEPSEEK_MODEL` (default `deepseek-flash`)
+- `NIX_DIRENV_KIT_REF` (default `docker.io/matthisk/nix-direnv-kit:0.2.0`)
 
-An existing sandbox keeps its original kit configuration. Remove it with `sbx rm agent-platform-deepseek` before relaunching after editing the kit, or pass a different `SBX_NAME`.
+An existing sandbox keeps its original kit configuration. To add nix-direnv to an existing sandbox (recreates its container, preserving the workspace and kit volumes):
+
+```bash
+sbx kit add agent-platform-deepseek docker.io/matthisk/nix-direnv-kit:0.2.0
+```
+
+Or remove it with `sbx rm agent-platform-deepseek -f` before relaunching after editing the kit, or pass a different `SBX_NAME`.
 
 ## Syncing the repository
 
@@ -63,5 +72,6 @@ printf '%s' "$DEEPSEEK_API_KEY" | sbx secret set-custom \
 sbx run opencode --name agent-platform-deepseek \
   --kit ./sbx/opencode-deepseek \
   --kit-arg deepseek_model=deepseek-flash \
+  --kit docker.io/matthisk/nix-direnv-kit:0.2.0 \
   .
 ```
