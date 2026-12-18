@@ -123,11 +123,11 @@ func resolveWorkspacePath(workspace, relative string) (string, error) {
 			}
 			return filepath.ToSlash(rel), nil
 		}
+		if info, lerr := os.Lstat(probe); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+			return "", invalid("path_escape", "path %q crosses a broken symlink", relative)
+		}
 		if !os.IsNotExist(err) {
-			// Broken symlinks and permission errors fail closed.
-			if info, lerr := os.Lstat(probe); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
-				return "", invalid("path_escape", "path %q crosses a broken symlink", relative)
-			}
+			// Permission errors and other resolution failures fail closed.
 			return "", err
 		}
 		parent := filepath.Dir(probe)

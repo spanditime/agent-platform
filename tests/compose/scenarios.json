@@ -1,0 +1,80 @@
+[
+  {
+    "id": "CORE-HEALTH-MIGRATIONS",
+    "profile": "core",
+    "requirements": ["REQ-ADM-004", "REQ-PRJ-001", "REQ-TST-001"],
+    "description": "Health/readiness, applied migrations, setup status and console assets"
+  },
+  {
+    "id": "CORE-ADMIN-SESSION-CSRF",
+    "profile": "core",
+    "requirements": ["REQ-ADM-001", "REQ-ADM-002", "REQ-ADM-007"],
+    "description": "Admin bootstrap, sign-in/session, missing-CSRF rejection and no console secret leaks"
+  },
+  {
+    "id": "CORE-PROVIDER-MODEL-SETUP",
+    "profile": "core",
+    "requirements": ["REQ-ADM-005", "REQ-ADM-006"],
+    "description": "Credential key, provider, catalog model, project registration and workload mapping"
+  },
+  {
+    "id": "CORE-SECRET-LOCAL",
+    "profile": "core",
+    "requirements": ["REQ-ADM-006", "REQ-STB-004"],
+    "description": "Local secret create/rotate/revoke, metadata redaction and disabled state"
+  },
+  {
+    "id": "CORE-WORKER-GIT-BROKER",
+    "profile": "core",
+    "requirements": ["REQ-WRK-001", "REQ-WRK-003", "REQ-WRK-004", "REQ-WRK-005"],
+    "description": "Probe worker registration/claim/heartbeat/fencing, attempt-scoped Git push and secret grant replay denial"
+  },
+  {
+    "id": "CORE-MANUAL-GATE-MERGE",
+    "profile": "core",
+    "requirements": ["REQ-INT-001", "REQ-INT-002", "REQ-BOT-006"],
+    "description": "Publication, exact-head approval, independent CI, review, branch protection, merge and duplicate webhook handling"
+  },
+  {
+    "id": "CORE-QUEUE-CONTINUATION",
+    "profile": "core",
+    "requirements": ["REQ-INT-001", "REQ-ROL-005"],
+    "description": "Stable-branch scan, readiness, blockers, dispatch, merge continuation and idempotent reconcile"
+  },
+  {
+    "id": "CORE-BOT-BROKER",
+    "profile": "core",
+    "requirements": ["REQ-BOT-001", "REQ-BOT-002", "REQ-BOT-003", "REQ-BOT-004", "REQ-BOT-006"],
+    "description": "Project bot scoped requests, push grant, comment, pull read and cross-project/stable/approval denials"
+  },
+  {
+    "id": "CORE-INCOMPATIBLE-MODEL",
+    "profile": "core",
+    "requirements": ["REQ-ROL-003"],
+    "description": "Incompatible model capability blocker without dispatching an attempt"
+  },
+  {
+    "id": "PROFILE-VAULT-SECRETS",
+    "profile": "vault",
+    "requirements": ["REQ-ADM-006", "REQ-STB-004"],
+    "description": "Vault KV v2 create/rotate/revoke, exact-version grant redeem and replay denial on an isolated database"
+  },
+  {
+    "id": "PROFILE-RUNNER-CI",
+    "profile": "runner",
+    "requirements": ["REQ-INT-001"],
+    "description": "Forgejo Runner executes the seeded workflow and reports a passing independent CI status"
+  },
+  {
+    "id": "PROFILE-N8N-HEALTH",
+    "profile": "n8n",
+    "requirements": ["REQ-PRJ-001"],
+    "description": "Optional n8n container availability and settings probe"
+  },
+  {
+    "id": "PROFILE-AGENTS-SMOKE",
+    "profile": "agents",
+    "requirements": ["REQ-WRK-002", "REQ-ROL-007"],
+    "description": "Agent-worker image executable and environment-worker placeholder fail-closed exit smoke"
+  }
+]

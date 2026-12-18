@@ -6,11 +6,11 @@
 
 ## What Changes
 
-- Re-declare the per-attempt confinement requirements (`REQ-ISO-001`…`REQ-ISO-005`) with Docker Sandboxes as the backend.
-- Add an in-repo sandbox profile: the repository declares the backend, image, writable allowlist, network egress allowlist and resource limits in `project.yaml`; the worker resolves and enforces it for both operator-local and control-plane attempts.
+- Re-declare the per-attempt confinement requirements (`REQ-ISO-001`…`REQ-ISO-007`) with Docker Sandboxes as the backend.
+- Add an in-repo sandbox profile with **a single authority in `project.yaml`** (`execution.sandbox`: backend, image, writable allowlist, network egress allowlist, resource limits). The `.agent-platform/agents.yml` `runtime.isolationProfile` field is retired so there is no second source of truth; the worker resolves and enforces the manifest profile for both operator-local and control-plane attempts.
 - Treat the sandbox profile as the declarative strict-behavior contract: filesystem, network, process and resource policies are repository-owned and enforced fail-closed.
-- Verify the `sbx` runtime interface (version, image format, resource and network controls) with dated evidence before implementation relies on it.
-- Fail closed: refuse the attempt when the sandbox cannot be established; no fallback to an unconfined launch, and no rootful Docker socket exposed to agents.
+- Verify the `sbx` runtime interface (version, image format, resource and network controls) with dated evidence before implementation relies on it. Because the development sandbox itself already runs inside an `sbx` microVM, real sandbox launches run as **sibling** microVMs on the host, not nested: the worker, when running inside a dev sandbox, is configured to forward the host `sbx` daemon socket into the sandbox (or the `sbx` CLI is pointed at the host daemon), so `sbx` invocations create sibling microVMs at the host level.
+- Fail closed: refuse the attempt when the sandbox cannot be established or no host `sbx` daemon is reachable; no fallback to an unconfined launch, and no rootful Docker socket exposed to agents.
 
 ## Capabilities
 

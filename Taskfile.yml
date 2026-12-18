@@ -13,6 +13,22 @@ tasks:
     desc: Run Go unit tests
     cmds:
       - go test ./...
+  test:coverage:
+    desc: Collect unit and PostgreSQL coverage, enforce thresholds and list compose scenarios
+    cmds:
+      - bash scripts/test-coverage.sh --merged
+  validate:coverage:
+    desc: Enforce merged unit/PostgreSQL coverage baseline and critical-package floors
+    cmds:
+      - bash scripts/test-coverage.sh --merged
+  validate:coverage:unit:
+    desc: Enforce unit coverage baseline and critical domain-package floors
+    cmds:
+      - bash scripts/test-coverage.sh --unit
+  validate:race:
+    desc: Run race detector and repeated stateful unit/PostgreSQL suites
+    cmds:
+      - bash scripts/test-race-repeat.sh
   lint:
     desc: Run Go vet
     cmds:
@@ -76,8 +92,8 @@ tasks:
     cmds:
       - nix flake check
   validate:fast:
-    deps: [validate:project, validate:specs, validate:contracts, validate:architecture, validate:protected-paths, test, lint]
-    desc: Run available fast checks
+    deps: [validate:project, validate:specs, validate:contracts, validate:architecture, validate:protected-paths, test, validate:coverage:unit, lint]
+    desc: Run available fast checks including unit coverage gates
   validate:full:
-    deps: [validate:fast, validate:migrations, validate:postgres, validate:integration]
-    desc: Run all disposable local checks
+    deps: [validate:fast, validate:coverage, validate:migrations, validate:postgres, validate:integration]
+    desc: Run all disposable local checks including merged coverage gates

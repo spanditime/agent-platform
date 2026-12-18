@@ -98,7 +98,8 @@ if [[ "$run_runner" == true ]]; then
   echo "Running optional runner profile"
   "${compose[@]}" --profile runner run --rm --no-deps runner-seed
   "${compose[@]}" --profile runner up -d --no-deps forgejo-runner
-  sleep 2
+  # probe-runner polls Forgejo for the workflow status with a bounded timeout, so
+  # no fixed startup delay is needed here.
   "${compose[@]}" --profile runner run --rm --no-deps probe-runner
 else
   echo "Optional profile runner skipped (enable with --with-runner)"

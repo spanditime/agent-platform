@@ -9,7 +9,7 @@ The code factory needs a well-defined execution loop: the agent works in a sessi
 - The worker SHALL run the agent in a controlled session and own its lifecycle (start, cancel, resume, terminate).
 - The worker SHALL create or push the attempt's done work to the attempt's branch; the agent has no stable-branch credentials.
 - The worker SHALL validate the git tree is clean before publishing; a dirty or unexpected tree SHALL stop the attempt and be reported.
-- The repository SHALL declare its pre-commit validity checks (before_scripts) in `project.yaml`; the worker SHALL run them before publishing and SHALL NOT publish a failing revision.
+- The repository SHALL declare a lightweight, separate pre-commit validity-check list (`validation.preCommit` / `before_scripts`) in `project.yaml`, distinct from the full `validation` map. The worker SHALL run these in-sandbox before publishing and SHALL NOT publish a failing revision.
 - On a failed check, the worker SHALL pass the error back to the agent to fix in a new commit within the same session.
 - The fix loop SHALL be bounded by a declared limit; when the limit is reached the attempt SHALL stop and report, never loop indefinitely.
 

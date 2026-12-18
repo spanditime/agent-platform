@@ -7,6 +7,7 @@ M1 proved the delivery path with a disposable fixture repository, but the platfo
 ## What Changes
 
 - Use this repository as the first managed project at an exact stable revision, with its manifest, roles, `.agent-platform/agents.yml`, OpenSpec knowledge and Taskfile validation commands.
+- Verify the existing NixOS modules with a minimal deployment and record the operator runbook; the Forgejo, runner, branch-protection and credential infrastructure itself is provisioned externally and arrives separately.
 - Let the change-delivery queue from `06a-change-delivery-queue` discover one real approved active change, index its tasks and blockers, create a job and drive the existing worker/PR/CI/review/merge path.
 - Select one real, bounded change from the backlog after the enablers are accepted. The change MUST be useful on its own, not a fixture or synthetic demonstration.
 - Record a redacted evidence trace linking project revision, change, task, job, worker, attempt, role, model/capability, isolation policy, PR, CI, review and merge.

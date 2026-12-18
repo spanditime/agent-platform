@@ -40,7 +40,7 @@ The worker SHALL validate that the git tree is clean before publishing. A dirty 
 - **THEN** the worker stops the attempt and records the unexpected changes
 
 ### Requirement: REQ-EXE-004 Pre-commit validity checks and fix loop
-The repository SHALL declare its pre-commit validity checks (before_scripts) in `project.yaml`. The worker SHALL run them before publishing and SHALL NOT publish a failing revision. On failure, the worker SHALL pass the error back to the agent to fix in a new commit within the same session. [Source: `docs/product/project-contract.md`; newly proposed.]
+The repository SHALL declare a lightweight, separate pre-commit validity-check list (`validation.preCommit` / `before_scripts`) in `project.yaml`, distinct from the full `validation` map. The worker SHALL run it in-sandbox before publishing and SHALL NOT publish a failing revision. On failure, the worker SHALL pass the error back to the agent to fix in a new commit within the same session. [Source: `docs/product/project-contract.md`; newly proposed.]
 
 #### Scenario: Checks pass
 - **WHEN** the declared validity checks pass

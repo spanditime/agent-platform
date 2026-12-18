@@ -154,7 +154,7 @@ func ValidateCapabilityList(values []string, field string) error {
 // It rejects absolute paths, traversal, backslashes, empty segments and
 // placeholders. allowGlob permits '*'/'**' path segments.
 func NormalizeRepoPath(raw string, allowGlob bool) (string, error) {
-	if raw == "" || strings.ContainsRune(raw, 0) || strings.Contains(raw, "\\") || strings.HasPrefix(raw, "/") {
+	if raw == "" || strings.ContainsRune(raw, 0) || strings.Contains(raw, "\\") || strings.HasPrefix(raw, "/") || strings.HasSuffix(raw, "/") || strings.Contains(raw, "//") {
 		return "", invalid("invalid_path_scope", "path %q must be repository-relative", raw)
 	}
 	if strings.ContainsAny(raw, "<>") {
