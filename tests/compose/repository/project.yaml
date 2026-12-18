@@ -25,6 +25,8 @@ validation:
   integration: [task, validate:integration]
   architecture: [task, validate:architecture]
   specs: [task, validate:specs]
+  preCommit:
+    - [git, diff, --check]
 execution:
   profile: disposable-fixture
   supportedProfiles: [disposable-fixture]

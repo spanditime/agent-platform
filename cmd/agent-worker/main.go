@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/spanditime/agent-platform/internal/adapters/opencode"
 	"github.com/spanditime/agent-platform/internal/domain/agentpolicy"
+	"github.com/spanditime/agent-platform/internal/domain/projectexecution"
 	"github.com/spanditime/agent-platform/internal/worker/isolation"
 	"github.com/spanditime/agent-platform/internal/worker/secretboundary"
 	"github.com/spanditime/agent-platform/internal/worker/workspace"
@@ -66,8 +66,9 @@ type claim struct {
 	} `json:"policies"`
 	Runtime    agentpolicy.Runtime `json:"runtime"`
 	Definition struct {
-		Scope     string               `json:"scope"`
-		TestSteps []testStepDefinition `json:"testSteps"`
+		Scope          string               `json:"scope"`
+		TestSteps      []testStepDefinition `json:"testSteps"`
+		MaxFixAttempts *int                 `json:"maxFixAttempts,omitempty"`
 	} `json:"definition"`
 }
 
@@ -92,6 +93,9 @@ func validateClaim(job claim) error {
 	}
 	if job.Runtime.Kind != "opencode" || job.Runtime.Version == "" {
 		return errors.New("unsupported agent runtime profile")
+	}
+	if job.Definition.MaxFixAttempts != nil && (*job.Definition.MaxFixAttempts < 0 || *job.Definition.MaxFixAttempts > 100) {
+		return errors.New("invalid fix-attempt limit")
 	}
 	if repository, err := url.Parse(job.RepositoryURL); err == nil && (repository.Scheme == "http" || repository.Scheme == "https") {
 		gitURL, gitErr := url.Parse(job.GitURL)
@@ -521,20 +525,21 @@ func executeClaimWithRuntime(ctx context.Context, c client, job claim, runtime i
 	var sandboxEvidence map[string]any
 	var spec isolation.Spec
 	var sandboxTimeout time.Duration
+	var executionConfig projectexecution.Config
 	if err == nil {
 		var profile isolation.Profile
-		profile, err = resolveSandboxProfile(work)
+		profile, executionConfig, err = resolveExecutionConfig(work)
 		if err == nil {
 			spec, sandboxTimeout, err = buildSandboxSpec(work, root, profile, job)
 		}
 		if err == nil {
 			sandboxEvidence = map[string]any{
-				"backend":          profile.Backend,
-				"image":            profile.Image,
-				"profileRevision":  profile.Revision,
-				"resourceLimits":   profile.ResourceLimits,
-				"negativeChecks":   map[string]bool{},
-				"verified":         false,
+				"backend":             profile.Backend,
+				"image":               profile.Image,
+				"profileRevision":     profile.Revision,
+				"resourceLimits":      profile.ResourceLimits,
+				"negativeChecks":      map[string]bool{},
+				"verified":            false,
 				"hostDaemonForwarded": os.Getenv("SBX_DAEMON") != "",
 			}
 			if docker, ok := runtime.(*isolation.Docker); ok && docker.HostDaemon != "" {
@@ -602,6 +607,9 @@ func executeClaimWithRuntime(ctx context.Context, c client, job claim, runtime i
 	}
 	var result any
 	var testSteps []testStepResult
+	var session *opencode.Session
+	var attemptState sessionAttempt
+	var captured opencode.Result
 	exit := 1
 	if err == nil {
 		adapter, adapterErr := opencode.New(work, spec.AgentHome, nil)
@@ -610,25 +618,28 @@ func executeClaimWithRuntime(ctx context.Context, c client, job claim, runtime i
 		} else {
 			adapter.Executor = sandboxCommandExecutor(runtime, handle)
 			execCtx, cancelExec := context.WithTimeout(runCtx, sandboxTimeout)
-			var captured opencode.Result
-			captured, err = adapter.ExecuteClaim(execCtx, job.BaselineCommit, job.ProviderID, job.Model, job.InferenceURL, job.InferenceToken, job.Definition.Scope)
-			if err != nil && execCtx.Err() == context.DeadlineExceeded {
-				captured.Cancelled = true
-				err = fmt.Errorf("sandbox timeout: %w", execCtx.Err())
-			}
+			attempt, attemptErr := runAgentSession(execCtx, job, runtime, handle, work, adapter, executionConfig.PreCommit, maxFixAttemptsFor(job, executionConfig))
+			attemptState = attempt
+			captured = attempt.Result
+			session = attempt.Session
 			result = captured
 			exit = captured.ExitStatus
-			if err == nil {
-				violations := agentpolicy.EvaluateWorkspacePaths(work, captured.ChangedFiles, job.AllowedPaths, job.ProtectedPaths, job.ProtectedPathAuthorizations, job.BaselineCommit)
-				if len(violations) > 0 {
-					err = errors.New("protected-path write guard stopped attempt")
+			err = attemptErr
+			if len(attempt.Violations) > 0 {
+				err = errors.New("protected-path write guard stopped attempt")
+				exit = 1
+				result = map[string]any{"error": err.Error(), "baselineCommit": job.BaselineCommit, "changedFiles": attempt.ChangedFiles, "protectedPathViolations": attempt.Violations, "captured": captured}
+			} else if err != nil {
+				exit = 1
+			} else {
+				testSteps, secretValues, err = executeTestSteps(execCtx, c, job, runtime, handle, work, spec.TmpDir)
+				if err != nil {
 					exit = 1
-					result = map[string]any{"error": err.Error(), "baselineCommit": job.BaselineCommit, "changedFiles": captured.ChangedFiles, "protectedPathViolations": violations, "captured": captured}
 				} else {
-					testSteps, secretValues, err = executeTestSteps(execCtx, c, job, runtime, handle, work, spec.TmpDir)
-					if err != nil {
-						exit = 1
-					}
+					captured.ChangedFiles = attempt.ChangedFiles
+					captured.HeadCommit = attempt.HeadCommit
+					result = captured
+					exit = captured.ExitStatus
 				}
 			}
 			cancelExec()
@@ -641,13 +652,15 @@ func executeClaimWithRuntime(ctx context.Context, c client, job claim, runtime i
 		}
 	}
 	if err == nil {
-		if captured, ok := result.(opencode.Result); ok {
-			err = publishFixtureChange(runCtx, work, job, c.token, &captured)
+		if publishErr := publishAttemptBranch(runCtx, work, job, c.token, attemptState.HeadCommit); publishErr != nil {
+			err = publishErr
+			exit = 1
+		} else {
+			attemptState.Published = true
+			captured.HeadCommit = attemptState.HeadCommit
+			captured.ChangedFiles = attemptState.ChangedFiles
 			result = captured
-			exit = captured.ExitStatus
-			if err != nil {
-				exit = 1
-			}
+			exit = 0
 		}
 	}
 	cancelRun()
@@ -661,23 +674,55 @@ func executeClaimWithRuntime(ctx context.Context, c client, job claim, runtime i
 			exit = 1
 		}
 	}
+	sessionID := ""
+	sessionEvents := []opencode.SessionEvent{}
+	if session != nil {
+		sessionID, _, sessionEvents = session.Snapshot()
+		_ = session.Terminate()
+	}
+	sessionState := opencode.SessionCompleted
+	switch {
+	case captured.Cancelled || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+		sessionState = opencode.SessionCancelled
+	case err != nil || exit != 0:
+		sessionState = opencode.SessionFailed
+	}
+	captured.SessionID = sessionID
+	captured.SessionState = sessionState
+	captured.SessionEvents = sessionEvents
+	annotations := map[string]any{
+		"sessionId":     sessionID,
+		"sessionState":  sessionState,
+		"sessionEvents": sessionEvents,
+		"session":       map[string]any{"id": sessionID, "state": sessionState, "events": sessionEvents},
+		"fixAttempts":   attemptState.FixAttempts,
+		"preCommit":     attemptState.Checks,
+	}
+	if session == nil {
+		annotations["session"] = nil
+	}
+	if attemptState.PermanentFailure {
+		annotations["permanentFailure"] = true
+		annotations["retryable"] = false
+		annotations["failureKind"] = attemptState.FailureCode
+		annotations["lastError"] = attemptState.LastError
+	}
+	if len(attemptState.DirtyFiles) > 0 {
+		annotations["dirtyFiles"] = attemptState.DirtyFiles
+	}
+	if captured.Cancelled {
+		annotations["cancelled"] = true
+	}
+	if attemptState.Published {
+		annotations["published"] = true
+		annotations["branch"] = "ap-" + job.JobID
+	}
+	result = mergeResultFields(result, annotations)
 	if len(testSteps) > 0 && result != nil {
-		if raw, marshalErr := json.Marshal(result); marshalErr == nil {
-			var mapped map[string]any
-			if json.Unmarshal(raw, &mapped) == nil {
-				mapped["testSteps"] = testSteps
-				result = mapped
-			}
-		}
+		result = mergeResultFields(result, map[string]any{"testSteps": testSteps})
 	}
 	if sandboxEvidence != nil && result != nil {
-		if raw, marshalErr := json.Marshal(result); marshalErr == nil {
-			var mapped map[string]any
-			if json.Unmarshal(raw, &mapped) == nil {
-				mapped["sandbox"] = sandboxEvidence
-				result = mapped
-			}
-		}
+		result = mergeResultFields(result, map[string]any{"sandbox": sandboxEvidence})
 	}
 	redactedResult, redactErr := secretboundary.RedactJSON(result, secretValues)
 	if redactErr != nil {
@@ -823,45 +868,4 @@ func executeTestSteps(ctx context.Context, c client, job claim, runtime isolatio
 		}
 	}
 	return results, allValues, nil
-}
-
-func publishFixtureChange(ctx context.Context, work string, job claim, workerToken string, result *opencode.Result) error {
-	if len(result.ChangedFiles) != 1 || result.ChangedFiles[0] != "agent-result.txt" {
-		return errors.New("disposable fixture requires only agent-result.txt to change")
-	}
-	if len(job.JobID) != 32 {
-		return errors.New("invalid fixture job ID")
-	}
-	commands := [][]string{{"add", "--", "agent-result.txt"}, {"-c", "user.name=" + job.GitCommitName, "-c", "user.email=" + job.GitCommitEmail, "commit", "-m", "Agent produced fixture result"}, {"rev-parse", "HEAD"}}
-	pushURL := job.GitURL
-	if pushURL != "" {
-		u, err := url.Parse(pushURL)
-		if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || !claimHex.MatchString(job.GitToken) {
-			return errors.New("disposable fixture requires loopback push URL")
-		}
-		commands = append(commands, []string{"push", pushURL, "HEAD:refs/heads/ap-" + job.JobID})
-	} else {
-		repository, err := url.Parse(job.RepositoryURL)
-		if err != nil || (repository.Scheme != "" && repository.Scheme != "file") {
-			return errors.New("disposable fixture requires local or loopback repository")
-		}
-		commands = append(commands, []string{"push", job.RepositoryURL, "HEAD:refs/heads/ap-" + job.JobID})
-	}
-	for i, args := range commands {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", work}, args...)...)
-		if i == 1 {
-			cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME="+job.GitCommitName, "GIT_AUTHOR_EMAIL="+job.GitCommitEmail, "GIT_COMMITTER_NAME="+job.GitCommitName, "GIT_COMMITTER_EMAIL="+job.GitCommitEmail)
-		}
-		if i == 3 {
-			cmd.Env = workspace.GitGrantEnv(job.GitToken, workerToken)
-		}
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("fixture Git step %d: %w: %s", i, err, strings.TrimSpace(string(output)))
-		}
-		if i == 2 {
-			result.HeadCommit = strings.TrimSpace(string(output))
-		}
-	}
-	return nil
 }

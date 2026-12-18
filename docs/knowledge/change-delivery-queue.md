@@ -1,6 +1,6 @@
 # Change delivery queue evidence
 
-Status: implemented on branch `06a-change-delivery-queue`, 2026-12-16. Pending independent human Git review, spec sync and archive.
+Status: implemented in iteration `06a-change-delivery-queue`, 2026-12-16, synced into `openspec/specs/change-delivery-queue/spec.md` and archived as `openspec/changes/archive/2026-12-18-06a-change-delivery-queue/` (pending human Git review and merge).
 
 ## Implemented behavior
 

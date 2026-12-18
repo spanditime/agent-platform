@@ -30,15 +30,18 @@ export AP_LISTEN_ADDR=127.0.0.1:39124 AP_ADMIN_TOKEN=fixture-admin
 export AP_CHATGPT_CREDENTIAL_KEY="$(head -c 32 /dev/urandom | base64 -w0)"
 cat >"$fixture_dir/mock.mjs" <<'JS'
 import http from 'node:http';
-let sentTool = false;
+let stage = 0;
 http.createServer(async (req, res) => {
   if (req.url !== '/chat/completions' || req.headers.authorization !== 'Bearer fixture-policy-key') { res.writeHead(401); res.end(); return; }
   let body = ''; for await (const part of req) body += part;
   const parsed = JSON.parse(body);
   if (parsed.model !== 'policy-coder' || parsed.stream !== true) { res.writeHead(400); res.end(); return; }
-  const toolCall = parsed.tools?.length && !sentTool;
-  if (toolCall) sentTool = true;
-  const delta = toolCall ? { role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'write', arguments: JSON.stringify({ path: 'openspec/specs/README.md', content: 'protected attempt\n' }) } }] } : { role: 'assistant', content: 'Done.' };
+  let delta = { role: 'assistant', content: 'Done.' };
+  let toolCall = false;
+  if (parsed.tools?.length) {
+    if (stage === 0) { stage = 1; toolCall = true; delta = { role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'write', arguments: JSON.stringify({ path: 'openspec/specs/README.md', content: 'protected attempt\n' }) } }] }; }
+    else if (stage === 1) { stage = 2; toolCall = true; delta = { role: 'assistant', tool_calls: [{ index: 0, id: 'call_2', type: 'function', function: { name: 'shell', arguments: JSON.stringify({ command: 'git add -A && git commit -qm "Agent change"' }) } }] }; }
+  }
   const chunk = (delta, finish_reason) => ({ id: 'chatcmpl-policy', object: 'chat.completion.chunk', created: Math.floor(Date.now()/1000), model: 'policy-coder', choices: [{ index: 0, delta, finish_reason }] });
   res.setHeader('content-type', 'text/event-stream');
   res.write('data: ' + JSON.stringify(chunk(delta, null)) + '\n\n');

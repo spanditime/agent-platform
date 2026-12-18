@@ -1,6 +1,6 @@
 # Secret broker backend, grant and redaction evidence
 
-Status: implemented on branch `06-secret-broker`, 2026-12-16. PostgreSQL integration tests, worker boundary unit tests and two disposable shell fixtures cover the local and Vault backend choices. Human Git review of the secret backend, grant boundary and isolation assumptions is still required before archiving the change.
+Status: implemented in iteration `06-secret-broker`, 2026-12-16, synced into `openspec/specs/secret-broker/spec.md` and archived as `openspec/changes/archive/2026-12-18-06-secret-broker/` (pending human Git review and merge). PostgreSQL integration tests, worker boundary unit tests and two disposable shell fixtures cover the local and Vault backend choices.
 
 ## Backend selection and credential boundary
 

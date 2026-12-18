@@ -45,9 +45,9 @@ Later proposed routes:
 - Worker UUID/token registration, activation and wait-for-active behavior are implemented and archived as `openspec/changes/archive/2026-12-16-02-worker-token-registration/`.
 - Task/spec issues for capability mismatches and protected-path stops are implemented and archived as `openspec/changes/archive/2026-12-16-04-project-agent-policy/`.
 - Project bot API keys and scoped request/push/comment grants are implemented and archived as `openspec/changes/archive/2026-12-16-05-project-bot-credentials/`.
-- Project/environment secret definitions and short-lived test grants are implemented by `openspec/changes/06-secret-broker`; human Git review and archival remain required.
+- Project/environment secret definitions and short-lived test grants are implemented and archived as `openspec/changes/archive/2026-12-18-06-secret-broker/` (pending human Git review and merge).
 - Planning, code-review and spec-review tasks; see `openspec/changes/08-planning-review-agents`.
-- Stable-branch change scanning, active-change/task/blocker projections, delivery-queue status and continuation are implemented by `openspec/changes/06a-change-delivery-queue`; human Git review and archival remain required.
+- Stable-branch change scanning, active-change/task/blocker projections, delivery-queue status and continuation are implemented and archived as `openspec/changes/archive/2026-12-18-06a-change-delivery-queue/` (pending human Git review and merge).
 - Authenticated `/explain` and `/review` comment triggers and Request Changes corrections; see `openspec/changes/09-review-comment-triggers`.
 - POST /tasks/{id}/cancel; POST /tasks/{id}/retry
 - POST /attempts/{id}/events; POST /projects/{id}/pause; POST /projects/{id}/resume
