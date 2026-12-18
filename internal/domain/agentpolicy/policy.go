@@ -29,9 +29,6 @@ var (
 	secretName     = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 )
 
-// SupportedIsolationProfiles are the profiles the platform can currently launch.
-var SupportedIsolationProfiles = map[string]bool{"disposable-fixture": true}
-
 type ValidationError struct {
 	Code   string
 	Detail string
@@ -90,9 +87,8 @@ type rawPolicy struct {
 }
 
 type Runtime struct {
-	Kind             string `yaml:"kind" json:"kind"`
-	Version          string `yaml:"version" json:"version"`
-	IsolationProfile string `yaml:"isolationProfile" json:"isolationProfile"`
+	Kind    string `yaml:"kind" json:"kind"`
+	Version string `yaml:"version" json:"version"`
 }
 
 type rawAgent struct {
@@ -257,9 +253,6 @@ func ParsePolicy(raw []byte, roles map[string]Role) (Policy, error) {
 	}
 	if !runtimeVersion.MatchString(doc.Runtime.Version) {
 		return Policy{}, invalid("invalid_agent_policy", "runtime.version must be a pinned semantic version")
-	}
-	if !SupportedIsolationProfiles[doc.Runtime.IsolationProfile] {
-		return Policy{}, invalid("unsupported_runtime_profile", "isolation profile %q is not approved", doc.Runtime.IsolationProfile)
 	}
 	protected := []string{}
 	if doc.ProtectedPaths != nil && len(*doc.ProtectedPaths) > 0 {

@@ -28,7 +28,7 @@ writeScopes:
 
 func policyProjectInput(id, repositoryURL, sourceRevision string) projectInput {
 	roleRaw, _ := json.Marshal(policyTestRole)
-	policyRaw, _ := json.Marshal(policyTestDocument("disposable-fixture", "developer", `"cmd/**", "tests/**", "openspec/changes/**"`))
+	policyRaw, _ := json.Marshal(policyTestDocument("developer", `"cmd/**", "tests/**", "openspec/changes/**"`))
 	return projectInput{ID: id, RepositoryURL: repositoryURL, CredentialRef: "none", StableBranch: "main", SourceRevision: sourceRevision, AgentPolicy: policyRaw, Roles: map[string]json.RawMessage{"developer": roleRaw}}
 }
 
@@ -36,12 +36,11 @@ func policyModelInput(id, providerID, slug string) modelInput {
 	return modelInput{ID: id, ProviderID: providerID, ModelSlug: slug, Enabled: true, Capabilities: []string{"coding", "tool-use", "structured-output"}}
 }
 
-func policyTestDocument(profile string, role string, allowed string) string {
+func policyTestDocument(role string, allowed string) string {
 	return `version: 1
 runtime:
   kind: opencode
   version: 2.4.1
-  isolationProfile: ` + profile + `
 workloadRoles:
   planning: ` + role + `
   development: ` + role + `
@@ -129,7 +128,7 @@ func TestPostgresProjectAgentPolicy(t *testing.T) {
 	}
 
 	// Project registration rejects malformed role/policy without creating a usable record.
-	projectBody := func(id, profile, role, allowed, capability string) map[string]any {
+	projectBody := func(id, role, allowed, capability string) map[string]any {
 		roleDoc := strings.ReplaceAll(policyTestRole, "[coding, tool-use, structured-output]", "["+capability+"]")
 		if allowed == "MISSING" {
 			roleDoc = strings.ReplaceAll(roleDoc, `allowed: ["cmd/**", "tests/**", "openspec/changes/**"]`, "allowed: []")
@@ -140,15 +139,15 @@ func TestPostgresProjectAgentPolicy(t *testing.T) {
 		return map[string]any{
 			"id": id, "repositoryUrl": "https://example.invalid/fixture/" + id, "credentialRef": "none", "stableBranch": "main", "sourceRevision": sha,
 			"roles":       map[string]any{"developer": roleDoc},
-			"agentPolicy": policyTestDocument(profile, role, `"cmd/**", "tests/**", "openspec/changes/**"`),
+			"agentPolicy": policyTestDocument(role, `"cmd/**", "tests/**", "openspec/changes/**"`),
 		}
 	}
 	for name, body := range map[string]map[string]any{
-		"unknown capability":  projectBody("policy-bad-cap", "disposable-fixture", "developer", "", "telepathy"),
-		"missing scope":       projectBody("policy-bad-scope", "disposable-fixture", "developer", "MISSING", "coding"),
-		"traversal path":      projectBody("policy-bad-path", "disposable-fixture", "developer", "../escape/**", "coding"),
-		"unsupported profile": projectBody("policy-bad-profile", "unconfined", "developer", "", "coding"),
-		"unknown role":        projectBody("policy-bad-role", "disposable-fixture", "ghost", "", "coding"),
+		"unknown capability":       projectBody("policy-bad-cap", "developer", "", "telepathy"),
+		"missing scope":            projectBody("policy-bad-scope", "developer", "MISSING", "coding"),
+		"traversal path":           projectBody("policy-bad-path", "developer", "../escape/**", "coding"),
+		"runtime profile declared": {"id": "policy-bad-profile", "repositoryUrl": "https://example.invalid/fixture/policy-bad-profile", "credentialRef": "none", "stableBranch": "main", "sourceRevision": sha, "roles": map[string]any{"developer": policyTestRole}, "agentPolicy": "version: 1\nruntime: {kind: opencode, version: 2.4.1, isolationProfile: disposable-fixture}\nagents: {developer: {tools: [read], secretRefs: [], policies: {work: repository-work-v1, sandbox: execution-isolation-v1}}}\n"},
+		"unknown role":             projectBody("policy-bad-role", "ghost", "", "coding"),
 	} {
 		resp := call("POST", "/v1/projects", "admin", body)
 		if resp.Code != 400 || !strings.Contains(resp.Body.String(), `"detail"`) {
@@ -160,7 +159,7 @@ func TestPostgresProjectAgentPolicy(t *testing.T) {
 			t.Fatalf("%s created usable project record: count=%d err=%v", name, count, err)
 		}
 	}
-	validProject := policyTestDocument("disposable-fixture", "developer", `"cmd/**", "tests/**", "openspec/changes/**"`)
+	validProject := policyTestDocument("developer", `"cmd/**", "tests/**", "openspec/changes/**"`)
 	if got := call("POST", "/v1/projects", "admin", map[string]any{
 		"id": "policy-project", "repositoryUrl": "https://example.invalid/fixture/policy-project", "credentialRef": "none", "stableBranch": "main", "sourceRevision": sha,
 		"roles": map[string]any{"developer": policyTestRole}, "agentPolicy": validProject,

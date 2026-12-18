@@ -219,7 +219,6 @@ writeScopes:
 runtime:
   kind: opencode
   version: 2.4.1
-  isolationProfile: disposable-fixture
 workloadRoles: {development: developer}
 agents:
   developer:

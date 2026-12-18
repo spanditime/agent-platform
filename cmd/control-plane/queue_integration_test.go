@@ -73,7 +73,7 @@ func (f *fakeQueueSource) ListDir(ctx context.Context, repositoryURL, path, ref 
 }
 
 func queueProjectBody(id, repoURL, revision string) map[string]any {
-	policy := policyTestDocument("disposable-fixture", "developer", `"cmd/**", "tests/**", "openspec/changes/**"`)
+	policy := policyTestDocument("developer", `"cmd/**", "tests/**", "openspec/changes/**"`)
 	return map[string]any{
 		"id": id, "repositoryUrl": repoURL, "credentialRef": "none", "stableBranch": "main", "sourceRevision": revision,
 		"roles": map[string]any{"developer": policyTestRole}, "agentPolicy": policy,

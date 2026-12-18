@@ -22,6 +22,7 @@ import (
 
 	"github.com/spanditime/agent-platform/internal/adapters/opencode"
 	"github.com/spanditime/agent-platform/internal/domain/agentpolicy"
+	"github.com/spanditime/agent-platform/internal/worker/isolation"
 	"github.com/spanditime/agent-platform/internal/worker/secretboundary"
 	"github.com/spanditime/agent-platform/internal/worker/workspace"
 )
@@ -89,7 +90,7 @@ func validateClaim(job claim) error {
 	if job.JobID == "" || job.AttemptID == "" || job.FencingToken < 1 || job.BaselineCommit == "" || job.RepositoryURL == "" || job.ProviderID == "" || job.Model == "" || job.RoleID == "" || job.RoleRevision < 1 || job.CapabilityRevision < 1 || job.ProjectPolicyRevision < 1 || job.ProtectedPaths == nil || job.AllowedPaths == nil || job.Definition.Scope == "" || !claimHex.MatchString(job.InferenceToken) {
 		return errors.New("incomplete worker claim")
 	}
-	if job.Runtime.Kind != "opencode" || job.Runtime.Version == "" || job.Runtime.IsolationProfile != "disposable-fixture" {
+	if job.Runtime.Kind != "opencode" || job.Runtime.Version == "" {
 		return errors.New("unsupported agent runtime profile")
 	}
 	if repository, err := url.Parse(job.RepositoryURL); err == nil && (repository.Scheme == "http" || repository.Scheme == "https") {
@@ -496,6 +497,19 @@ func executeClaim(ctx context.Context, c client, job claim) error {
 		}
 		work, err = workspace.Checkout(runCtx, cloneURL, job.BaselineCommit, root, job.GitToken, c.token)
 	}
+	var sandboxEvidence map[string]any
+	if err == nil {
+		var profile isolation.Profile
+		profile, err = resolveSandboxProfile(work)
+		if err == nil {
+			sandboxEvidence = map[string]any{
+				"backend":        profile.Backend,
+				"image":          profile.Image,
+				"resourceLimits": profile.ResourceLimits,
+				"verified":       false,
+			}
+		}
+	}
 	var result any
 	var secretValues []string
 	var testSteps []testStepResult
@@ -544,6 +558,15 @@ func executeClaim(ctx context.Context, c client, job claim) error {
 			var mapped map[string]any
 			if json.Unmarshal(raw, &mapped) == nil {
 				mapped["testSteps"] = testSteps
+				result = mapped
+			}
+		}
+	}
+	if sandboxEvidence != nil && result != nil {
+		if raw, marshalErr := json.Marshal(result); marshalErr == nil {
+			var mapped map[string]any
+			if json.Unmarshal(raw, &mapped) == nil {
+				mapped["sandbox"] = sandboxEvidence
 				result = mapped
 			}
 		}

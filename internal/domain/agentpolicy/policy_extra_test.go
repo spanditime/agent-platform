@@ -97,34 +97,35 @@ func TestParsePolicyRejectsInvalidFields(t *testing.T) {
     secretRefs: []
     policies: {work: repository-work-v1, sandbox: execution-isolation-v1}
 `
-	doc := func(version, kind, runtimeVersion, profile, agents, workloads string) string {
+	doc := func(version, kind, runtimeVersion, agents, workloads string) string {
 		return "version: " + version + `
-runtime: {kind: ` + kind + `, version: ` + runtimeVersion + `, isolationProfile: ` + profile + `}
+runtime: {kind: ` + kind + `, version: ` + runtimeVersion + `}
 workloadRoles: ` + workloads + `
 agents:
 ` + agents
 	}
-	if _, err := ParsePolicy([]byte(doc("1", "opencode", "2.4.1", "disposable-fixture", "  developer:\n"+validAgent, "{development: developer}")), roles); err != nil {
+	if _, err := ParsePolicy([]byte(doc("1", "opencode", "2.4.1", "  developer:\n"+validAgent, "{development: developer}")), roles); err != nil {
 		t.Fatalf("valid policy rejected: %v", err)
 	}
 	cases := map[string]string{
 		"bad yaml":             "version: [",
 		"unknown top field":    "version: 1\nunknown: true\n",
-		"bad version":          doc("2", "opencode", "2.4.1", "disposable-fixture", "  developer:\n"+validAgent, "{}"),
-		"bad runtime kind":     doc("1", "other", "2.4.1", "disposable-fixture", "  developer:\n"+validAgent, "{}"),
-		"bad runtime version":  doc("1", "opencode", "latest", "disposable-fixture", "  developer:\n"+validAgent, "{}"),
-		"missing agents":       doc("1", "opencode", "2.4.1", "disposable-fixture", "  {}", "{}"),
-		"missing role agents":  "version: 1\nruntime: {kind: opencode, version: 2.4.1, isolationProfile: disposable-fixture}\nagents: {}\n",
-		"invalid role id":      doc("1", "opencode", "2.4.1", "disposable-fixture", "  Bad_Role:\n"+validAgent, "{}"),
-		"missing tools":        doc("1", "opencode", "2.4.1", "disposable-fixture", "  developer:\n    secretRefs: []\n    policies: {work: repository-work-v1, sandbox: execution-isolation-v1}\n", "{}"),
-		"invalid tool":         doc("1", "opencode", "2.4.1", "disposable-fixture", "  developer:\n    tools: [Read]\n    secretRefs: []\n    policies: {work: repository-work-v1, sandbox: execution-isolation-v1}\n", "{}"),
-		"duplicate tool":       doc("1", "opencode", "2.4.1", "disposable-fixture", "  developer:\n    tools: [read, read]\n    secretRefs: []\n    policies: {work: repository-work-v1, sandbox: execution-isolation-v1}\n", "{}"),
-		"missing secret refs":  doc("1", "opencode", "2.4.1", "disposable-fixture", "  developer:\n    tools: [read]\n    policies: {work: repository-work-v1, sandbox: execution-isolation-v1}\n", "{}"),
-		"invalid secret ref":   doc("1", "opencode", "2.4.1", "disposable-fixture", "  developer:\n    tools: [read]\n    secretRefs: [Bad]\n    policies: {work: repository-work-v1, sandbox: execution-isolation-v1}\n", "{}"),
-		"duplicate secret ref": doc("1", "opencode", "2.4.1", "disposable-fixture", "  developer:\n    tools: [read]\n    secretRefs: [token, token]\n    policies: {work: repository-work-v1, sandbox: execution-isolation-v1}\n", "{}"),
-		"missing policies":     doc("1", "opencode", "2.4.1", "disposable-fixture", "  developer:\n    tools: [read]\n    secretRefs: []\n", "{}"),
-		"unknown workload":     doc("1", "opencode", "2.4.1", "disposable-fixture", "  developer:\n"+validAgent, "{deploy: developer}"),
-		"unconfigured mapping": doc("1", "opencode", "2.4.1", "disposable-fixture", "  developer:\n"+validAgent, "{planning: reviewer}"),
+		"bad version":          doc("2", "opencode", "2.4.1", "  developer:\n"+validAgent, "{}"),
+		"bad runtime kind":     doc("1", "other", "2.4.1", "  developer:\n"+validAgent, "{}"),
+		"bad runtime version":  doc("1", "opencode", "latest", "  developer:\n"+validAgent, "{}"),
+		"missing agents":       doc("1", "opencode", "2.4.1", "  {}", "{}"),
+		"missing role agents":  "version: 1\nruntime: {kind: opencode, version: 2.4.1}\nagents: {}\n",
+		"runtime profile decl": "version: 1\nruntime: {kind: opencode, version: 2.4.1, isolationProfile: disposable-fixture}\nagents: {}\n",
+		"invalid role id":      doc("1", "opencode", "2.4.1", "  Bad_Role:\n"+validAgent, "{}"),
+		"missing tools":        doc("1", "opencode", "2.4.1", "  developer:\n    secretRefs: []\n    policies: {work: repository-work-v1, sandbox: execution-isolation-v1}\n", "{}"),
+		"invalid tool":         doc("1", "opencode", "2.4.1", "  developer:\n    tools: [Read]\n    secretRefs: []\n    policies: {work: repository-work-v1, sandbox: execution-isolation-v1}\n", "{}"),
+		"duplicate tool":       doc("1", "opencode", "2.4.1", "  developer:\n    tools: [read, read]\n    secretRefs: []\n    policies: {work: repository-work-v1, sandbox: execution-isolation-v1}\n", "{}"),
+		"missing secret refs":  doc("1", "opencode", "2.4.1", "  developer:\n    tools: [read]\n    policies: {work: repository-work-v1, sandbox: execution-isolation-v1}\n", "{}"),
+		"invalid secret ref":   doc("1", "opencode", "2.4.1", "  developer:\n    tools: [read]\n    secretRefs: [Bad]\n    policies: {work: repository-work-v1, sandbox: execution-isolation-v1}\n", "{}"),
+		"duplicate secret ref": doc("1", "opencode", "2.4.1", "  developer:\n    tools: [read]\n    secretRefs: [token, token]\n    policies: {work: repository-work-v1, sandbox: execution-isolation-v1}\n", "{}"),
+		"missing policies":     doc("1", "opencode", "2.4.1", "  developer:\n    tools: [read]\n    secretRefs: []\n", "{}"),
+		"unknown workload":     doc("1", "opencode", "2.4.1", "  developer:\n"+validAgent, "{deploy: developer}"),
+		"unconfigured mapping": doc("1", "opencode", "2.4.1", "  developer:\n"+validAgent, "{planning: reviewer}"),
 	}
 	for name, raw := range cases {
 		if _, err := ParsePolicy([]byte(raw), roles); err == nil {
@@ -135,7 +136,7 @@ agents:
 		"developer": {ID: "developer", RequiredCapabilities: []string{"coding"}, AllowedPaths: []string{"cmd/**"}, ProtectedPaths: []string{"openspec/specs/**"}},
 		"reviewer":  {ID: "reviewer", RequiredCapabilities: []string{"review"}, AllowedPaths: []string{"cmd/**"}, ProtectedPaths: []string{"openspec/specs/**"}},
 	}
-	if _, err := ParsePolicy([]byte(doc("1", "opencode", "2.4.1", "disposable-fixture", "  developer:\n"+validAgent, "{}")), missingConfiguredRole); ErrorCode(err) != "invalid_agent_policy" {
+	if _, err := ParsePolicy([]byte(doc("1", "opencode", "2.4.1", "  developer:\n"+validAgent, "{}")), missingConfiguredRole); ErrorCode(err) != "invalid_agent_policy" {
 		t.Fatalf("missing configured role error = %v", err)
 	}
 }

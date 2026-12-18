@@ -17,12 +17,11 @@ writeScopes:
   protected: ["openspec/specs/**", "docs/product/roadmap.yaml", "docs/governance/policy.yaml"]
 `
 
-func testPolicyYAML(profile string) string {
+func testPolicyYAML() string {
 	return `version: 1
 runtime:
   kind: opencode
   version: 2.4.1
-  isolationProfile: ` + profile + `
 workloadRoles:
   development: developer
 agents:
@@ -75,14 +74,11 @@ writeScopes: {allowed: ["/etc"], protected: ["openspec/specs/**"]}
 
 func TestParsePolicyValidation(t *testing.T) {
 	roles := map[string]Role{"developer": {ID: "developer", RequiredCapabilities: []string{"coding", "structured-output", "tool-use"}, AllowedPaths: []string{"cmd/**"}, ProtectedPaths: []string{"openspec/specs/**"}}}
-	if _, err := ParsePolicy([]byte(testPolicyYAML("disposable-fixture")), roles); err != nil {
+	if _, err := ParsePolicy([]byte(testPolicyYAML()), roles); err != nil {
 		t.Fatalf("valid policy rejected: %v", err)
 	}
-	if _, err := ParsePolicy([]byte(testPolicyYAML("unconfined")), roles); ErrorCode(err) != "unsupported_runtime_profile" {
-		t.Fatalf("unsupported profile error = %v", err)
-	}
 	unknownRole := []byte(`version: 1
-runtime: {kind: opencode, version: 2.4.1, isolationProfile: disposable-fixture}
+runtime: {kind: opencode, version: 2.4.1}
 agents:
   missing-role:
     tools: [read]
@@ -93,7 +89,7 @@ agents:
 		t.Fatalf("unknown role error = %v", err)
 	}
 	duplicateRoleField := []byte(`version: 1
-runtime: {kind: opencode, version: 2.4.1, isolationProfile: disposable-fixture}
+runtime: {kind: opencode, version: 2.4.1}
 agents:
   developer:
     requiredModel: [coding]
@@ -105,7 +101,7 @@ agents:
 		t.Fatalf("duplicate role scope/capability field error = %v", err)
 	}
 	missingAgent := []byte(`version: 1
-runtime: {kind: opencode, version: 2.4.1, isolationProfile: disposable-fixture}
+runtime: {kind: opencode, version: 2.4.1}
 agents: {}
 `)
 	if _, err := ParsePolicy(missingAgent, roles); ErrorCode(err) != "invalid_agent_policy" {
