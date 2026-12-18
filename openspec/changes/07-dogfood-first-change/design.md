@@ -14,7 +14,10 @@ Start only after these are implemented and reviewed:
 - `04-project-agent-policy` for `.agent-platform/agents.yml`, capabilities and protected paths;
 - `05-project-bot-credentials` for the project bot that creates requests, pushes and comments;
 - `06-secret-broker` only if the selected change needs external-service test credentials;
-- `06a-change-delivery-queue` for stable-branch discovery, task/blocker indexing and continuation.
+- `06a-change-delivery-queue` for stable-branch discovery, task/blocker indexing and continuation;
+- `06d-side-by-side-sbx-deployment-test` for verified side-by-side sandbox creation and minimal test deployment;
+- `06e-sbx-in-sbx-test-deployment` for the sandbox-in-sandbox Forgejo/runner/worker/simple-repo deployment validation;
+- `06f-project-sbx-cli-manual-sessions` for the operator manual sandbox CLI and persisted manual agent sessions.
 
 If a required dependency is incomplete, stop at the readiness check and record the missing enabler.
 
