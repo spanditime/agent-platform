@@ -37,13 +37,11 @@ func sandboxReadOnlyRoots() []string {
 		}
 		return roots
 	}
-	roots := []string{}
-	for _, candidate := range []string{"/nix/store"} {
-		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-			roots = append(roots, candidate)
-		}
-	}
-	return roots
+	// Docker Sandboxes agent kits (for example opencode + nix-direnv) carry
+	// their own isolated Nix store. Mounting the host /nix/store over it breaks
+	// the sandbox Nix profile, so read-only host mounts are opt-in via
+	// AP_SANDBOX_READONLY rather than implicit.
+	return []string{}
 }
 
 func urlHostPort(raw string) string {

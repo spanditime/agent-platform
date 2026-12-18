@@ -17,8 +17,8 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --name) [[ $# -ge 2 ]] || { echo "--name requires a value" >&2; exit 2; }; sandbox_name="$2"; shift 2 ;;
     --workspace) [[ $# -ge 2 ]] || { echo "--workspace requires a value" >&2; exit 2; }; workspace="$2"; shift 2 ;;
-    --image) [[ $# -ge 2 ]] || { echo "--image requires a value" >&2; exit 2; }; create_args+=(--image "$2"); shift 2 ;;
-    --agent) [[ $# -ge 2 ]] || { echo "--agent requires a value" >&2; exit 2; }; create_args+=(--agent "$2"); shift 2 ;;
+    --kit) [[ $# -ge 2 ]] || { echo "--kit requires a value" >&2; exit 2; }; create_args+=(--kit "$2"); shift 2 ;;
+    --mixin) [[ $# -ge 2 ]] || { echo "--mixin requires a value" >&2; exit 2; }; create_args+=(--mixin "$2"); shift 2 ;;
     --cpus) [[ $# -ge 2 ]] || { echo "--cpus requires a value" >&2; exit 2; }; create_args+=(--cpus "$2"); shift 2 ;;
     --memory) [[ $# -ge 2 ]] || { echo "--memory requires a value" >&2; exit 2; }; create_args+=(--memory "$2"); shift 2 ;;
     --egress) [[ $# -ge 2 ]] || { echo "--egress requires a value" >&2; exit 2; }; create_args+=(--egress "$2"); shift 2 ;;
@@ -30,9 +30,10 @@ done
 
 if [[ "$help" == true ]]; then
   cat >&2 <<EOF
-usage: $0 [--name NAME] [--workspace PATH] [--image IMAGE] [--agent AGENT] [--cpus N] [--memory SIZE] [--egress DEST]... [--read-only PATH]...
-Creates the named side-by-side sandbox through sbx/setup-sbx.sh, verifies confinement/runtime access,
-runs a disposable PostgreSQL/control-plane/pending-worker smoke on the host, then removes the sandbox.
+usage: $0 [--name NAME] [--workspace PATH] [--kit KIT] [--mixin KIT]... [--cpus N] [--memory SIZE] [--egress DEST]... [--read-only PATH]...
+Creates the named side-by-side sandbox through sbx/setup-sbx.sh using the project sandbox kit profile,
+verifies confinement/runtime access, runs a disposable PostgreSQL/control-plane/pending-worker smoke
+on the host, then removes the sandbox.
 EOF
   exit 0
 fi
@@ -86,7 +87,7 @@ if [[ ! -f "$workspace/$probe" ]]; then
 fi
 rm -f "$workspace/$probe"
 
-runtime_out="$("$setup_helper" exec --name "$sandbox_name" --workdir "$workspace" -- sh -c 'command -v opencode && opencode --version')"
+runtime_out="$("$setup_helper" exec --name "$sandbox_name" --workdir "$workspace" -- sh -c 'command -v opencode && opencode --version && command -v nix && nix --version')"
 echo "sandbox runtime: $(printf '%s' "$runtime_out" | tr '\n' ' ')"
 echo "workspace read/write and host visibility verified"
 
@@ -125,9 +126,7 @@ worker_id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.
 worker_token="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).workerToken)' "$fixture_dir/worker.json")"
 install -m 600 /dev/null "$fixture_dir/worker-token"
 printf '%s\n' "$worker_token" >"$fixture_dir/worker-token"
-# The control plane currently accepts only the disposable-fixture worker capability profile;
-# docker-sandbox registration is recorded as a deployment blocker in the evidence note.
-AP_CONTROL_PLANE_URL="http://127.0.0.1:$port" AP_WORKER_ID="$worker_id" AP_EXECUTION_PROFILE=disposable-fixture AP_WORKER_TOKEN_FILE="$fixture_dir/worker-token" "$fixture_dir/agent-worker" >"$fixture_dir/worker.log" 2>&1 &
+AP_CONTROL_PLANE_URL="http://127.0.0.1:$port" AP_WORKER_ID="$worker_id" AP_EXECUTION_PROFILE=docker-sandbox AP_WORKER_TOKEN_FILE="$fixture_dir/worker-token" "$fixture_dir/agent-worker" >"$fixture_dir/worker.log" 2>&1 &
 worker_pid=$!
 registered_capability=""
 for _ in $(seq 1 100); do
@@ -150,5 +149,5 @@ if grep -Fq "$worker_token" "$fixture_dir/control.log" "$fixture_dir/worker.log"
   echo "error: worker token leaked into logs" >&2
   exit 1
 fi
-echo "host deployment smoke: PostgreSQL migrations, control plane /healthz /readyz, and pending worker registration verified (disposable-fixture capability profile; docker-sandbox registration is currently rejected by the control plane and recorded as a blocker)"
+echo "host deployment smoke: PostgreSQL migrations, control plane /healthz /readyz, and pending docker-sandbox worker registration verified"
 echo "side-by-side deployment smoke completed; cleaning up"

@@ -63,7 +63,8 @@ func parseWorkerCapabilities(raw json.RawMessage) ([]byte, string) {
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return nil, "invalid_capabilities"
 	}
-	if capabilities.Runtime != "opencode" || capabilities.Profile != "disposable-fixture" || capabilities.Environment != "nix-flake" {
+	if capabilities.Runtime != "opencode" || capabilities.Environment != "nix-flake" ||
+		(capabilities.Profile != "disposable-fixture" && capabilities.Profile != "docker-sandbox") {
 		return nil, "unsupported_capabilities"
 	}
 	normalized, err := json.Marshal(capabilities)

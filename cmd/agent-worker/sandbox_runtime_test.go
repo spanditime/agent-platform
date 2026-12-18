@@ -186,7 +186,7 @@ execution:
   maxFixAttempts: 3
   sandbox:
     backend: docker-sandboxes
-    image: example.invalid/opencode:latest
+    kit: example.invalid/opencode:latest
     writableAllowlist: [workspace, agent-home, tmp]
     egressAllowlist: [control-plane-inference, git-broker]
     resourceLimits: {cpu: "2", memory: 4Gi, timeout: 30m}

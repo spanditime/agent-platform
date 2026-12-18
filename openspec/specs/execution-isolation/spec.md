@@ -26,7 +26,7 @@ The worker SHALL run the agent inside a Docker Sandbox with an explicit writable
 - **THEN** the target remains inaccessible
 
 ### Requirement: REQ-ISO-002 Read-only runtime and toolchain
-The sandbox SHALL expose the pinned runtime, project toolchain and Nix store inputs as read-only. The agent SHALL NOT modify the pinned toolchain, the project flake lock or the platform packages during an attempt. [Source: `docs/architecture/execution-and-integration.md`; newly proposed.]
+The sandbox SHALL expose its pinned runtime, project toolchain and Nix store inputs as read-only. The agent SHALL NOT modify the pinned toolchain, the project flake lock or the platform packages during an attempt. [Source: `docs/architecture/execution-and-integration.md`; newly proposed.]
 
 #### Scenario: Modify the pinned runtime
 - **WHEN** the agent attempts to write to the pinned runtime, the Nix store or the project flake lock
@@ -63,7 +63,7 @@ The worker SHALL terminate the entire sandbox on cancellation, timeout or comple
 - **THEN** the worker escalates, removes it and reports the cleanup outcome
 
 ### Requirement: REQ-ISO-005 Fail-closed isolation and evidence
-The worker SHALL verify the sandbox profile and backend before invoking the agent. If the backend, profile or required image is unavailable, the worker SHALL refuse the attempt with an explicit capability failure and SHALL NOT fall back to an unconfined launch. It SHALL record the backend, profile revision and negative-check results in the attempt evidence. [Source: `docs/architecture/isolation-and-environments.md`, refuse execution when isolation is insufficient; newly proposed.]
+The worker SHALL verify the sandbox profile and backend before invoking the agent. If the backend, profile or required kit is unavailable, the worker SHALL refuse the attempt with an explicit capability failure and SHALL NOT fall back to an unconfined launch. It SHALL record the backend, profile revision and negative-check results in the attempt evidence. [Source: `docs/architecture/isolation-and-environments.md`, refuse execution when isolation is insufficient; newly proposed.]
 
 #### Scenario: Backend unavailable
 - **WHEN** the Docker Sandboxes runtime is missing or cannot initialize
@@ -78,15 +78,19 @@ The worker SHALL verify the sandbox profile and backend before invoking the agen
 - **THEN** its result identifies the sandbox backend, profile revision and observed negative-check outcomes without exposing secrets
 
 ### Requirement: REQ-ISO-006 In-repo sandbox profile
-The repository SHALL declare the sandbox profile — backend, image, writable allowlist, network egress allowlist and resource limits — in `project.yaml`. The worker SHALL resolve and enforce that profile for both operator-local and control-plane attempts, and SHALL refuse an attempt whose profile names an unknown backend. [Source: `docs/product/project-contract.md`; `docs/product/scope.md`; newly proposed.]
+The repository SHALL declare the sandbox profile — backend, base agent kit, optional mixin kits, writable allowlist, network egress allowlist and resource limits — in `project.yaml`. The worker SHALL resolve and enforce that profile for both operator-local and control-plane attempts, and SHALL refuse an attempt whose profile names an unknown backend or missing/invalid kit. [Source: `docs/product/project-contract.md`; `docs/product/scope.md`; newly proposed.]
 
 #### Scenario: Operator-local and control-plane parity
 - **WHEN** the same project revision is run by an operator locally and by the control plane
-- **THEN** both attempts resolve the same sandbox profile and enforce the same allowlist, egress and resource limits
+- **THEN** both attempts resolve the same sandbox profile and enforce the same kit, allowlist, egress and resource limits
 
 #### Scenario: Unknown backend
 - **WHEN** a profile names a backend the worker does not support
 - **THEN** the worker refuses the attempt with an explicit capability failure
+
+#### Scenario: Missing or invalid kit
+- **WHEN** a profile omits the base kit or contains a malformed or duplicate kit reference
+- **THEN** the worker refuses the attempt with an explicit sandbox-kit failure and does not fall back to an unconfined launch
 
 ### Requirement: REQ-ISO-007 Declarative sandbox policies
 The sandbox profile SHALL declare the strict behavior as repository-owned policy — filesystem allowlist, network egress allowlist, process and resource limits, and sandbox policies. The worker SHALL enforce the declared policy strictly and SHALL fail closed and record the deviation when an attempt tries to exceed it. [Source: `docs/product/scope.md`; `docs/product/project-contract.md`; newly proposed.]

@@ -32,12 +32,12 @@ usage:
 Side-by-side options:
   --name NAME                       sandbox name (default: SBX_NAME or agent-platform-side-by-side)
   --workspace PATH                  primary writable workspace (default: repo root or SBX_WORKSPACE)
-  --image IMAGE                     sandbox template/image (default: project.yaml execution.sandbox.image)
-  --agent AGENT                     sbx agent positional (default: opencode)
+  --kit KIT                         base sandbox kit reference (default: project.yaml execution.sandbox.kit)
+  --mixin KIT                       additional mixin kit reference (repeatable; profile kits are included)
   --cpus N                          CPU limit (default: project.yaml execution.sandbox.resourceLimits.cpu)
   --memory SIZE                     memory limit (default: project.yaml execution.sandbox.resourceLimits.memory)
   --egress HOST[:PORT]              sandbox-scoped network allow rule (repeatable)
-  --read-only PATH                  read-only workspace/runtime mount (repeatable; default: /nix/store when present or AP_SANDBOX_READONLY)
+  --read-only PATH                  optional read-only mount (repeatable; AP_SANDBOX_READONLY also accepted)
   --workdir PATH                    working directory for exec
 
 Host-daemon forwarding for side-by-side sandboxes uses SBX_DAEMON when set; see sbx/README.md.
@@ -51,11 +51,43 @@ require_sbx() {
   fi
 }
 
+# The development sandbox receives the static sbx CLI binary and the host
+# sandboxd socket/config mounts so `sbx` works inside the sandbox against the
+# host daemon (creating sibling microVMs rather than nesting sandboxes).
+sbx_cli_mounts() {
+  local sbx_path sbx_real sbx_exec
+  sbx_path="$(command -v sbx || true)"
+  if [[ -n "$sbx_path" ]]; then
+    sbx_real="$(readlink -f "$sbx_path" 2>/dev/null || printf '%s' "$sbx_path")"
+    if [[ -f "$(dirname "$sbx_real")/.sbx-wrapped" ]]; then
+      sbx_exec="$(dirname "$sbx_real")/.sbx-wrapped"
+    else
+      sbx_exec="$sbx_real"
+    fi
+    if [[ -f "$sbx_exec" ]]; then
+      printf '%s\n' "$sbx_exec:/usr/local/libexec/sbx:ro"
+    fi
+  fi
+  if [[ -d "$HOME/.local/state/sandboxes/sandboxes" ]]; then
+    printf '%s\n' "$HOME/.local/state/sandboxes/sandboxes:/home/agent/.local/state/sandboxes/sandboxes"
+  fi
+  if [[ -f "$HOME/.docker/.token_seed" ]]; then
+    printf '%s\n' "$HOME/.docker/.token_seed:/home/agent/.docker/.token_seed:ro"
+  fi
+  if [[ -d "$HOME/.config/sandboxes" ]]; then
+    printf '%s\n' "$HOME/.config/sandboxes:/home/agent/.config/sandboxes"
+  fi
+  if [[ -d "$HOME/.config/com.docker.sandboxes" ]]; then
+    printf '%s\n' "$HOME/.config/com.docker.sandboxes:/home/agent/.config/com.docker.sandboxes"
+  fi
+}
+
 # Profile defaults mirror project.yaml execution.sandbox. When yq is available
 # (for example inside the repository devShell), read the manifest instead so the
 # manual sandbox shape tracks the worker-resolved profile.
 profile_backend="docker-sandboxes"
-profile_image="docker.io/matthisk/opencode-agent:latest"
+profile_kit="docker.io/sbx/opencode@sha256:3352ff419c8c808cc8735b18eedf51daa107fb4f20821c3bc2e84106a26d942c"
+profile_kits="docker.io/matthisk/nix-direnv-kit@sha256:c5865d25e0d0f3ab949b15da8eb7d81a2ddc7852beed3dff8212ce94e795491e"
 profile_cpus="2"
 profile_memory="4Gi"
 profile_timeout="30m"
@@ -65,16 +97,19 @@ load_profile() {
   local manifest="$repo_root/project.yaml"
   [[ -f "$manifest" ]] || return 0
   command -v yq >/dev/null 2>&1 || return 0
-  local backend image cpus memory timeout writable
+  local backend kit kits cpus memory timeout writable
   backend="$(yq -r '.execution.sandbox.backend // ""' "$manifest" 2>/dev/null || true)"
-  image="$(yq -r '.execution.sandbox.image // ""' "$manifest" 2>/dev/null || true)"
+  kit="$(yq -r '.execution.sandbox.kit // ""' "$manifest" 2>/dev/null || true)"
+  kits="$(yq -r '.execution.sandbox.kits // [] | join(" ")' "$manifest" 2>/dev/null || true)"
   cpus="$(yq -r '.execution.sandbox.resourceLimits.cpu // ""' "$manifest" 2>/dev/null || true)"
   memory="$(yq -r '.execution.sandbox.resourceLimits.memory // ""' "$manifest" 2>/dev/null || true)"
   timeout="$(yq -r '.execution.sandbox.resourceLimits.timeout // ""' "$manifest" 2>/dev/null || true)"
   writable="$(yq -r '.execution.sandbox.writableAllowlist // [] | join(" ")' "$manifest" 2>/dev/null || true)"
+  [[ "$kits" == "null" ]] && kits=""
   [[ "$writable" == "null" ]] && writable=""
   [[ -n "$backend" ]] && profile_backend="$backend"
-  [[ -n "$image" ]] && profile_image="$image"
+  [[ -n "$kit" ]] && profile_kit="$kit"
+  [[ -n "$kits" ]] && profile_kits="$kits"
   [[ -n "$cpus" ]] && profile_cpus="$cpus"
   [[ -n "$memory" ]] && profile_memory="$memory"
   [[ -n "$timeout" ]] && profile_timeout="$timeout"
@@ -113,10 +148,6 @@ read_only_roots() {
   fi
   if [[ -n "${AP_SANDBOX_READONLY:-}" ]]; then
     printf '%s\n' "$AP_SANDBOX_READONLY" | tr ':' '\n'
-    return 0
-  fi
-  if [[ -d /nix/store ]]; then
-    printf '%s\n' "/nix/store"
   fi
 }
 
@@ -176,20 +207,24 @@ cmd_create() {
   load_profile
   local name="${SBX_NAME:-agent-platform-side-by-side}"
   local workspace="${SBX_WORKSPACE:-$repo_root}"
-  local image="$profile_image"
-  local agent="opencode"
+  local kit="$profile_kit"
   local cpus="$profile_cpus"
   local memory="$profile_memory"
   local readonly_env="${AP_SANDBOX_READONLY:-}"
   local -a egress_list=()
   local -a readonly_list=()
+  local -a mixin_list=()
+  local mixin
+  for mixin in $profile_kits; do
+    [[ -n "$mixin" ]] && mixin_list+=("$mixin")
+  done
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --name) [[ $# -ge 2 ]] || die "--name requires a value"; name="$2"; shift 2 ;;
       --workspace) [[ $# -ge 2 ]] || die "--workspace requires a value"; workspace="$2"; shift 2 ;;
-      --image) [[ $# -ge 2 ]] || die "--image requires a value"; image="$2"; shift 2 ;;
-      --agent) [[ $# -ge 2 ]] || die "--agent requires a value"; agent="$2"; shift 2 ;;
+      --kit) [[ $# -ge 2 ]] || die "--kit requires a value"; kit="$2"; shift 2 ;;
+      --mixin) [[ $# -ge 2 ]] || die "--mixin requires a value"; mixin_list+=("$2"); shift 2 ;;
       --cpus) [[ $# -ge 2 ]] || die "--cpus requires a value"; cpus="$2"; shift 2 ;;
       --memory) [[ $# -ge 2 ]] || die "--memory requires a value"; memory="$2"; shift 2 ;;
       --egress) [[ $# -ge 2 ]] || die "--egress requires a value"; egress_list+=("$2"); shift 2 ;;
@@ -200,7 +235,13 @@ cmd_create() {
   done
 
   [[ "$profile_backend" == "docker-sandboxes" ]] || die "unsupported sandbox backend '$profile_backend' in project.yaml"
-  [[ -n "$image" ]] || die "sandbox image/template is empty"
+  [[ -n "$kit" ]] || die "sandbox kit is empty"
+  [[ ! "$kit" =~ [[:space:]] ]] || die "invalid sandbox kit reference '$kit'"
+  for mixin in "${mixin_list[@]}"; do
+    [[ -n "$mixin" ]] || die "empty mixin kit reference"
+    [[ ! "$mixin" =~ [[:space:]] ]] || die "invalid mixin kit reference '$mixin'"
+    [[ "$mixin" != "$kit" ]] || die "base kit '$kit' duplicated as mixin"
+  done
   [[ "$cpus" =~ ^[1-9][0-9]*$ ]] || die "invalid CPU limit '$cpus'"
   memory="$(normalize_memory "$memory")"
   [[ -n "$memory" ]] || die "sandbox memory limit is empty"
@@ -230,8 +271,11 @@ cmd_create() {
     ro_value="${ro_value:+$ro_value:}$extra"
   done
 
-  local -a args=(--no-input create --name "$name" --cpus "$cpus" --memory "$memory" --no-progress --template "$image" "$agent")
-  args+=("$workspace")
+  local -a args=(--no-input create --name "$name" --cpus "$cpus" --memory "$memory" --no-progress)
+  for mixin in "${mixin_list[@]}"; do
+    [[ -n "$mixin" ]] && args+=(--kit "$mixin")
+  done
+  args+=("$kit" "$workspace")
   has_writable_label agent-home && args+=("$agent_home")
   has_writable_label tmp && args+=("$tmp_dir")
   local mounted ro
@@ -248,12 +292,12 @@ cmd_create() {
   local create_output
   if ! create_output="$(sbx "${args[@]}" 2>&1)"; then
     cleanup_state_dir "$name"
-    if grep -Eiq 'image|template|manifest unknown|pull access|denied|forbidden|403|not found' <<<"$create_output"; then
-      die "sandbox image/template '$image' unavailable or pull was denied: $create_output"
+    if grep -Eiq 'kit|image|template|manifest unknown|pull access|denied|forbidden|403|not found' <<<"$create_output"; then
+      die "sandbox kit '$kit' unavailable or invalid: $create_output"
     fi
     die "failed to create side-by-side sandbox '$name': $create_output"
   fi
-  log "created side-by-side sandbox '$name' with template '$image' (cpus=$cpus memory=$memory workspace=$workspace)"
+  log "created side-by-side sandbox '$name' with kit '$kit' (cpus=$cpus memory=$memory workspace=$workspace)"
 
   if [[ ${#egress_list[@]} -gt 0 ]]; then
     local dest
@@ -478,13 +522,19 @@ const kits = info.kits || [];
 console.log(kits.some((k) => k.includes("nix-direnv-kit")) ? "1" : "0");
 ' "$inspect_json"
   )"
-  if [[ "$has_nix_direnv" != "1" ]]; then
-    echo "Existing sandbox '$sandbox_name' does not include the nix-direnv kit." >&2
-    echo "Add it with: sbx kit add '$sandbox_name' '$nix_direnv_kit'" >&2
-    echo "or recreate: sbx rm '$sandbox_name' -f && ./sbx/setup-sbx.sh" >&2
-  else
-    echo "Reusing existing sandbox '$sandbox_name' (its original kit configuration is kept)."
+  has_sbx_cli="$(
+    node -e '
+const info = JSON.parse(process.argv[1]);
+const mounts = info.host_mounts || [];
+console.log(mounts.some((m) => m.container_target === "/usr/local/libexec/sbx") ? "1" : "0");
+' "$inspect_json"
+  )"
+  if [[ "$has_nix_direnv" != "1" || "$has_sbx_cli" != "1" ]]; then
+    echo "Existing sandbox '$sandbox_name' is missing the nix-direnv kit or the sbx CLI/daemon mounts." >&2
+    echo "In-sandbox sbx requires recreating it: sbx rm '$sandbox_name' -f && ./sbx/setup-sbx.sh" >&2
+    exit 1
   fi
+  echo "Reusing existing sandbox '$sandbox_name' (its original kit configuration is kept)."
   exec sbx run --name "$sandbox_name"
 fi
 
@@ -498,4 +548,9 @@ if [[ -n "$nix_direnv_local_cache" ]]; then
   run_args+=(--kit-arg "nix-direnv-kit.localCache=$nix_direnv_local_cache")
 fi
 
-exec sbx run opencode "${run_args[@]}" "$repo_root"
+workspace_args=("$repo_root")
+while IFS= read -r mount; do
+  [[ -n "$mount" ]] && workspace_args+=("$mount")
+done < <(sbx_cli_mounts)
+
+exec sbx run opencode "${run_args[@]}" "${workspace_args[@]}"

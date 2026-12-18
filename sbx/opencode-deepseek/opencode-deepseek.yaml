@@ -65,5 +65,20 @@ capabilities:
               if ! grep -Fq "$marker" "$persistent_env"; then
                 printf '\n%s\nexport OPENCODE_CONFIG=%s\n' "$marker" "$config_file" >>"$persistent_env"
               fi
+              if [ -x /usr/local/libexec/sbx ]; then
+                cat >/usr/local/bin/sbx <<'SBXWRAP'
+              #!/bin/sh
+              set -eu
+              sudo -n sh -c '
+                mkdir -p /root/.local/state /root/.docker /root/.config
+                ln -sfn /home/agent/.local/state/sandboxes /root/.local/state/sandboxes
+                if [ -e /home/agent/.docker/.token_seed ]; then ln -sfn /home/agent/.docker/.token_seed /root/.docker/.token_seed; fi
+                if [ -d /home/agent/.config/sandboxes ]; then ln -sfn /home/agent/.config/sandboxes /root/.config/sandboxes; fi
+                if [ -d /home/agent/.config/com.docker.sandboxes ]; then ln -sfn /home/agent/.config/com.docker.sandboxes /root/.config/com.docker.sandboxes; fi
+              '
+              exec sudo -n /usr/local/libexec/sbx "$@"
+              SBXWRAP
+                chmod 0755 /usr/local/bin/sbx
+              fi
           user: "0"
-          description: Configure OpenCode to use the DeepSeek API
+          description: Configure OpenCode to use the DeepSeek API and expose the host sbx CLI when mounted

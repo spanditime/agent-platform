@@ -25,7 +25,8 @@ func testSpec(t *testing.T) Spec {
 	}
 	profile := Profile{
 		Backend:           BackendDockerSandboxes,
-		Image:             "example.invalid/opencode:latest",
+		Kit:               "example.invalid/opencode:latest",
+		Kits:              []string{"example.invalid/nix-direnv-kit:latest"},
 		WritableAllowlist: []string{"workspace", "agent-home", "tmp"},
 		EgressAllowlist:   []string{"control-plane-inference", "git-broker"},
 		ResourceLimits:    ResourceLimits{CPU: "2", Memory: "4Gi", Timeout: "30m"},
@@ -149,12 +150,12 @@ func TestFakeLaunchRefusesUnavailableBackend(t *testing.T) {
 	}
 }
 
-func TestFakeLaunchRefusesMissingImage(t *testing.T) {
+func TestFakeLaunchRefusesMissingKit(t *testing.T) {
 	spec := testSpec(t)
-	spec.Profile.Image = ""
+	spec.Profile.Kit = ""
 	f := NewFake()
-	if _, err := f.Launch(context.Background(), spec); !errors.Is(err, ErrUnavailableImage) {
-		t.Fatalf("missing image error = %v, want ErrUnavailableImage", err)
+	if _, err := f.Launch(context.Background(), spec); !errors.Is(err, ErrUnavailableKit) {
+		t.Fatalf("missing kit error = %v, want ErrUnavailableKit", err)
 	}
 }
 
@@ -173,7 +174,8 @@ func TestParseProfile(t *testing.T) {
   profile: docker-sandbox
   sandbox:
     backend: docker-sandboxes
-    image: example.invalid/opencode:latest
+    kit: example.invalid/opencode:latest
+    kits: [example.invalid/nix-direnv-kit:latest]
     writableAllowlist: [workspace, agent-home, tmp]
     egressAllowlist: [control-plane-inference, git-broker]
     resourceLimits: {cpu: "2", memory: 4Gi, timeout: 30m}
@@ -187,10 +189,10 @@ func TestParseProfile(t *testing.T) {
 		t.Fatalf("parse again: %v", err)
 	}
 	// Operator-local and control-plane attempts must resolve the same profile.
-	if first.Backend != second.Backend || first.Image != second.Image || first.ResourceLimits != second.ResourceLimits {
+	if first.Backend != second.Backend || first.Kit != second.Kit || len(first.Kits) != len(second.Kits) || first.ResourceLimits != second.ResourceLimits {
 		t.Fatalf("profile parity broken: %+v vs %+v", first, second)
 	}
-	if first.Backend != BackendDockerSandboxes || first.Image == "" || len(first.WritableAllowlist) == 0 {
+	if first.Backend != BackendDockerSandboxes || first.Kit == "" || len(first.WritableAllowlist) == 0 {
 		t.Fatalf("profile incomplete: %+v", first)
 	}
 }
@@ -198,16 +200,16 @@ func TestParseProfile(t *testing.T) {
 func TestParseProfileRejectsUnknownBackendAndMissingFields(t *testing.T) {
 	for name, raw := range map[string]string{
 		"unknown backend": `execution:
-  sandbox: {backend: native-systemd, image: img, writableAllowlist: [workspace], resourceLimits: {cpu: "1", memory: 1Gi, timeout: 10m}}
+  sandbox: {backend: native-systemd, kit: kit, writableAllowlist: [workspace], resourceLimits: {cpu: "1", memory: 1Gi, timeout: 10m}}
 `,
-		"missing image": `execution:
+		"missing kit": `execution:
   sandbox: {backend: docker-sandboxes, writableAllowlist: [workspace], resourceLimits: {cpu: "1", memory: 1Gi, timeout: 10m}}
 `,
 		"missing allowlist": `execution:
-  sandbox: {backend: docker-sandboxes, image: img, resourceLimits: {cpu: "1", memory: 1Gi, timeout: 10m}}
+  sandbox: {backend: docker-sandboxes, kit: kit, resourceLimits: {cpu: "1", memory: 1Gi, timeout: 10m}}
 `,
 		"missing timeout": `execution:
-  sandbox: {backend: docker-sandboxes, image: img, writableAllowlist: [workspace], resourceLimits: {cpu: "1", memory: 1Gi}}
+  sandbox: {backend: docker-sandboxes, kit: kit, writableAllowlist: [workspace], resourceLimits: {cpu: "1", memory: 1Gi}}
 `,
 	} {
 		if _, err := ParseProfile([]byte(raw)); err == nil {

@@ -12,7 +12,7 @@ func TestResolveSandboxProfile(t *testing.T) {
   profile: docker-sandbox
   sandbox:
     backend: docker-sandboxes
-    image: example.invalid/opencode:latest
+    kit: example.invalid/opencode:latest
     writableAllowlist: [workspace, agent-home, tmp]
     egressAllowlist: [control-plane-inference, git-broker]
     resourceLimits: {cpu: "2", memory: 4Gi, timeout: 30m}
@@ -23,7 +23,7 @@ func TestResolveSandboxProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if profile.Backend != "docker-sandboxes" || profile.Image == "" {
+	if profile.Backend != "docker-sandboxes" || profile.Kit == "" {
 		t.Fatalf("profile incomplete: %+v", profile)
 	}
 }
@@ -33,7 +33,7 @@ func TestResolveSandboxProfileFailsClosed(t *testing.T) {
 	if _, err := resolveSandboxProfile(work); err == nil {
 		t.Fatal("missing project.yaml accepted")
 	}
-	if err := os.WriteFile(filepath.Join(work, "project.yaml"), []byte("execution:\n  sandbox: {backend: native-systemd, image: img, writableAllowlist: [workspace], resourceLimits: {cpu: \"1\", memory: 1Gi, timeout: 10m}}\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "project.yaml"), []byte("execution:\n  sandbox: {backend: native-systemd, kit: kit, writableAllowlist: [workspace], resourceLimits: {cpu: \"1\", memory: 1Gi, timeout: 10m}}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := resolveSandboxProfile(work); err == nil {

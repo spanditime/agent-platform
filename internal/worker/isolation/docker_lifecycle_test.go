@@ -36,7 +36,7 @@ case "$cmd" in
     while [ $# -gt 0 ]; do
       case "$1" in
         --name) name="$2"; shift 2 ;;
-        --cpus|--memory|--template|--pull|--profile|--no-progress) shift 2 ;;
+        --cpus|--memory|--template|--pull|--profile|--no-progress|--kit) shift 2 ;;
         *) shift ;;
       esac
     done
@@ -110,7 +110,8 @@ func TestDockerLaunchBuildsConfinementAndStops(t *testing.T) {
 		"--name " + handle.ID,
 		"--cpus 2",
 		"--memory 4g",
-		"--template example.invalid/opencode:latest",
+		"--kit example.invalid/nix-direnv-kit:latest",
+		"example.invalid/opencode:latest",
 		spec.Workspace,
 		spec.AgentHome,
 		spec.TmpDir,
@@ -168,14 +169,14 @@ func TestDockerLaunchFailsClosed(t *testing.T) {
 			t.Fatalf("error = %v, want ErrBackendUnavailable", err)
 		}
 	})
-	t.Run("image unavailable", func(t *testing.T) {
+	t.Run("kit unavailable", func(t *testing.T) {
 		d, _, _ := fakeSbx(t, `
 case "$cmd" in
-  create) echo "manifest unknown: image unavailable" >&2; exit 1 ;;
+  create) echo "manifest unknown: kit unavailable" >&2; exit 1 ;;
 esac
 `)
-		if _, err := d.Launch(context.Background(), testSpec(t)); !errors.Is(err, ErrUnavailableImage) {
-			t.Fatalf("error = %v, want ErrUnavailableImage", err)
+		if _, err := d.Launch(context.Background(), testSpec(t)); !errors.Is(err, ErrUnavailableKit) {
+			t.Fatalf("error = %v, want ErrUnavailableKit", err)
 		}
 	})
 	t.Run("invalid memory", func(t *testing.T) {
