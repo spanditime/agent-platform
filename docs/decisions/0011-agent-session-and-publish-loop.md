@@ -1,6 +1,6 @@
 # 0011 — Worker-owned agent session and publish loop
 
-Status: implemented by iteration `13-agent-session-execution` (pending human Git review and archive).
+Status: implemented by iteration `13-agent-session-execution`, archived as `openspec/changes/archive/2026-12-18-13-agent-session-execution/` (pending human Git review and merge).
 
 ## Decision
 

@@ -1,6 +1,6 @@
 # Agent session execution evidence
 
-Status: implemented in iteration `13-agent-session-execution` (pending human Git review/archive).
+Status: implemented in iteration `13-agent-session-execution`, synced into `openspec/specs/agent-execution/spec.md` and archived as `openspec/changes/archive/2026-12-18-13-agent-session-execution/` (pending human Git review and merge).
 
 ## Verified interface
 

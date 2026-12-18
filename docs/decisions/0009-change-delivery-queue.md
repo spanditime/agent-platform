@@ -1,6 +1,6 @@
 # ADR 0009: Change delivery queue plan approval, concurrency, merge and blocker schema
 
-Status: implemented in iteration `06a-change-delivery-queue`, pending independent human Git review. Date: 2026-12-16.
+Status: implemented in iteration `06a-change-delivery-queue`, archived as `openspec/changes/archive/2026-12-18-06a-change-delivery-queue/` (pending human Git review and merge). Date: 2026-12-16.
 
 ## Context
 
@@ -29,7 +29,7 @@ Unit tests in `internal/domain/changequeue` cover metadata parsing, nested lists
 
 ## Consequences and limits
 
-The plan-approval file is an explicit human Git action; existing active changes remain blocked until a human commits their approval marker. The first implementation reads stable branch contents through the Forgejo contents API at an exact commit; local bare Git or other forges are not yet adapters. Merge execution relies on the configured Forgejo service identity and branch protection; a real Forgejo runner/branch-protection fixture was not run in this environment and remains deployment verification. The admin console is server-rendered text/JSON views without live browser automation. Human Git review of this ADR, the readiness contract and the merge boundary remains required before syncing accepted specs or archiving `06a-change-delivery-queue`.
+The plan-approval file is an explicit human Git action; existing active changes remain blocked until a human commits their approval marker. The first implementation reads stable branch contents through the Forgejo contents API at an exact commit; local bare Git or other forges are not yet adapters. Merge execution relies on the configured Forgejo service identity and branch protection; a real Forgejo runner/branch-protection fixture was not run in this environment and remains deployment verification. The admin console is server-rendered text/JSON views without live browser automation. Human Git review of this ADR, the readiness contract and the merge boundary remains required before merging the archived `06a-change-delivery-queue` implementation.
 
 ## Alternatives considered
 

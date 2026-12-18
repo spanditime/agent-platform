@@ -1,6 +1,6 @@
 # ADR 0010: Product test coverage baselines, critical-package floors and stabilization gates
 
-Status: implemented in iteration `06c-product-test-coverage-stabilization`, pending independent human Git review. Date: 2026-12-17.
+Status: implemented in iteration `06c-product-test-coverage-stabilization`, archived as `openspec/changes/archive/2026-12-18-06c-product-test-coverage-stabilization/` (pending human Git review and merge). Date: 2026-12-17.
 
 ## Context
 

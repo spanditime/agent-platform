@@ -1,6 +1,6 @@
 # ADR 0008: Secret broker backend, grant format and redaction boundary
 
-Status: implemented in iteration `06-secret-broker`, pending independent human Git review. Date: 2026-12-16.
+Status: implemented in iteration `06-secret-broker`, archived as `openspec/changes/archive/2026-12-18-06-secret-broker/` (pending human Git review and merge). Date: 2026-12-16.
 
 ## Context
 

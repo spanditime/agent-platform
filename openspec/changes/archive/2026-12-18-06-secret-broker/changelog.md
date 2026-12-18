@@ -12,7 +12,7 @@ Records completed work on this change. Planned work remains in `tasks.md`.
 - Added worker test-step delivery through `internal/worker/secretboundary`: private `0600` files in a private directory outside the checkout, path-only `AP_SECRET_FILE_<NAME>` environment variables, stdout/stderr redaction with `[REDACTED]`, cleanup, and final result JSON redaction before completion. Coding-agent prompts and workspace receive no secret values by default.
 - Added console secret create/rotate/revoke, metadata detail, role secret-reference status and grant-history views without values, integrated with session/CSRF and clearing the write-only value input after actions.
 - Added PostgreSQL integration tests (`secret_integration_test.go`) covering lifecycle, authorization/redaction, grant boundaries and Vault fail-closed behavior; added domain, Vault adapter and worker redaction tests; added disposable fixtures `tests/fixtures/secrets/external-service.sh` and `tests/fixtures/secrets/vault-kv.sh` to `validate:integration`.
-- Documented backend selection, grant format, redaction boundary, evidence and skipped real-Vault checks in [ADR 0008](../../../docs/decisions/0008-secret-broker-boundary.md) and `docs/knowledge/secret-broker.md`; updated OpenAPI, API/domain-persistence/isolation docs, admin-console knowledge note, project contract and decision indexes.
+- Documented backend selection, grant format, redaction boundary, evidence and skipped real-Vault checks in [ADR 0008](../../../../docs/decisions/0008-secret-broker-boundary.md) and `docs/knowledge/secret-broker.md`; updated OpenAPI, API/domain-persistence/isolation docs, admin-console knowledge note, project contract and decision indexes.
 
 Validation actually run on 2026-12-16:
 

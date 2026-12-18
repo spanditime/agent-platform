@@ -1,6 +1,6 @@
 # Product test coverage and stabilization record
 
-Date: 2026-12-17. Scope: iteration `06c-product-test-coverage-stabilization` (M2, `REQ-STB-001` through `REQ-STB-005`).
+Date: 2026-12-17. Scope: iteration `06c-product-test-coverage-stabilization` (M2, `REQ-STB-001` through `REQ-STB-005`), synced into `openspec/specs/product-test-coverage-stabilization/spec.md` and archived as `openspec/changes/archive/2026-12-18-06c-product-test-coverage-stabilization/` (pending human Git review and merge).
 
 ## Commands
 
