@@ -2,7 +2,7 @@
 
 ## 1. Readiness and selection
 
-- [ ] 1.1 Confirm iterations 01–06 and 10 are implemented, reviewed and archived. Record any missing enabler as a blocker and do not start the run.
+- [ ] 1.1 Confirm iterations 01–06, 10, 11, 13 and 06d–06f are implemented, reviewed and archived. Record any missing enabler as a blocker and do not start the run.
 - [ ] 1.2 Select one real bounded change with the human sponsor and record its change ID, baseline revision, acceptance criteria, validation commands and why it is not a fixture.
 
 ## 2. Installation and project registration

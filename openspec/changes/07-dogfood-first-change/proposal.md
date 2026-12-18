@@ -14,7 +14,7 @@ M1 proved the delivery path with a disposable fixture repository, but the platfo
 - Record every missing capability discovered during the run as a task or spec issue rather than editing accepted requirements inside the dogfooding task.
 - Stop and report a blocker when the queue cannot discover, approve, execute, review or merge the selected change.
 
-This is a non-spec validation iteration. It declares `skip_specs: true` and adds no product requirements. It depends on the numbered product iterations and must not start before they are implemented and reviewed.
+This is a non-spec validation iteration. It declares `skip_specs: true` and adds no product requirements. It depends on the numbered product iterations plus `06d-side-by-side-sbx-deployment-test`, `06e-sbx-in-sbx-test-deployment` and `06f-project-sbx-cli-manual-sessions`, and must not start before they are implemented and reviewed.
 
 ## Capabilities
 
