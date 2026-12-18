@@ -17,7 +17,7 @@ func TestValidateClaimGitAndRequiredFields(t *testing.T) {
 		InferenceURL: "http://127.0.0.1:8080/v1/inference/attempt", InferenceToken: strings.Repeat("a", 64),
 		RoleID: "developer", RoleRevision: 1, CapabilityRevision: 1, ProjectPolicyRevision: 1,
 		AllowedPaths: []string{"cmd/**"}, ProtectedPaths: []string{"openspec/specs/**"},
-		Runtime: agentpolicy.Runtime{Kind: "opencode", Version: "2.4.1", IsolationProfile: "disposable-fixture"},
+		Runtime: agentpolicy.Runtime{Kind: "opencode", Version: "2.4.1"},
 	}
 	base.Definition.Scope = "Edit agent-result.txt"
 	if err := validateClaim(base); err == nil {

@@ -32,6 +32,15 @@ execution:
   profile: docker-sandbox
   supportedProfiles: [docker-sandbox]
   maxParallelAgents: 2
+  sandbox:
+    backend: docker-sandboxes
+    image: docker.io/matthisk/opencode-agent:latest
+    writableAllowlist: [workspace, agent-home, tmp]
+    egressAllowlist: [control-plane-inference, git-broker, approved-providers]
+    resourceLimits:
+      cpu: "2"
+      memory: 4Gi
+      timeout: 30m
 applicationEnvironment:
   provider: none
 agents:

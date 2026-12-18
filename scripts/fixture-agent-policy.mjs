@@ -32,7 +32,6 @@ const policy = `version: 1
 runtime:
   kind: opencode
   version: 2.4.1
-  isolationProfile: disposable-fixture
 workloadRoles:
   planning: developer
   development: developer

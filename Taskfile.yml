@@ -72,6 +72,7 @@ tasks:
       - bash tests/fixtures/secrets/external-service.sh
       - bash tests/fixtures/secrets/vault-kv.sh
       - bash tests/fixtures/change-delivery-queue/queue-delivery.sh
+      - bash tests/fixtures/isolation/sbx-interface.sh
   validate:compose:
     desc: Run the Docker Compose test stack with probe-only integration tests
     cmds:

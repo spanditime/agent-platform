@@ -66,6 +66,26 @@ The setup script bind-mounts the repository read-write into the sandbox, so edit
 
 `SBX_NAME` selects the sandbox (default `agent-platform-deepseek`).
 
+## Launching sibling microVMs (host daemon forwarding)
+
+Docker Sandboxes do not nest, so a worker running inside this dev sandbox cannot
+launch a nested `sbx` microVM. Instead, in-sandbox `sbx` invocations are forwarded
+to the host `sbx` daemon so they create **sibling** microVMs at the host level. The
+`opencode-deepseek` mixin allows egress to the host daemon endpoint
+(`host.docker.internal:2375`); point `sbx` at it with the `SBX_DAEMON` environment
+variable when the host daemon listens elsewhere. When no host daemon is reachable,
+the worker fails closed rather than degrading to an unconfined launch.
+
+```bash
+# From inside the dev sandbox, launch a sibling microVM on the host:
+SBX_DAEMON=tcp://host.docker.internal:2375 \
+  sbx run opencode --name agent-platform-sibling \
+  --kit docker.io/matthisk/nix-direnv-kit:0.2.0 .
+```
+
+The exact forwarding mechanism (socket mount vs CLI endpoint configuration) is
+still being verified; see `docs/knowledge/sbx-interface.md` for dated evidence.
+
 ## Manual equivalent
 
 ```bash

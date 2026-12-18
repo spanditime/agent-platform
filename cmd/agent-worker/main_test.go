@@ -17,7 +17,7 @@ import (
 )
 
 func TestValidateClaim(t *testing.T) {
-	base := claim{JobID: "job", AttemptID: "attempt", FencingToken: 1, BaselineCommit: strings.Repeat("a", 40), RepositoryURL: "/tmp/repo", ProviderID: "chatgpt", Model: "gpt-test", InferenceURL: "http://127.0.0.1:8080/v1/inference/attempt", InferenceToken: strings.Repeat("a", 64), RoleID: "developer", RoleRevision: 1, CapabilityRevision: 1, ProjectPolicyRevision: 1, AllowedPaths: []string{"cmd/**"}, ProtectedPaths: []string{"openspec/specs/**"}, Runtime: agentpolicy.Runtime{Kind: "opencode", Version: "2.4.1", IsolationProfile: "disposable-fixture"}}
+	base := claim{JobID: "job", AttemptID: "attempt", FencingToken: 1, BaselineCommit: strings.Repeat("a", 40), RepositoryURL: "/tmp/repo", ProviderID: "chatgpt", Model: "gpt-test", InferenceURL: "http://127.0.0.1:8080/v1/inference/attempt", InferenceToken: strings.Repeat("a", 64), RoleID: "developer", RoleRevision: 1, CapabilityRevision: 1, ProjectPolicyRevision: 1, AllowedPaths: []string{"cmd/**"}, ProtectedPaths: []string{"openspec/specs/**"}, Runtime: agentpolicy.Runtime{Kind: "opencode", Version: "2.4.1"}}
 	base.Definition.Scope = "Edit agent-result.txt"
 	if err := validateClaim(base); err != nil {
 		t.Fatalf("valid claim rejected: %v", err)
@@ -29,7 +29,7 @@ func TestValidateClaim(t *testing.T) {
 		"remote inference":    func(c *claim) { c.InferenceURL = "https://example.invalid/v1/inference/attempt" },
 		"scope missing":       func(c *claim) { c.Definition.Scope = "" },
 		"role missing":        func(c *claim) { c.RoleID = "" },
-		"profile unsupported": func(c *claim) { c.Runtime.IsolationProfile = "unconfined" },
+		"runtime kind wrong":  func(c *claim) { c.Runtime.Kind = "unconfined" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			candidate := base

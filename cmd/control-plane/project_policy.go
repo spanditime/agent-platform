@@ -100,7 +100,7 @@ func storeProjectPolicy(ctx context.Context, tx pgx.Tx, projectID string, roles 
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO project_agent_policies(project_id,version,runtime,isolation_profile,workload_roles,protected_paths,revision,updated_at) VALUES($1,$2,$3,$4,$5,$6,1,now()) ON CONFLICT(project_id) DO UPDATE SET version=EXCLUDED.version,runtime=EXCLUDED.runtime,isolation_profile=EXCLUDED.isolation_profile,workload_roles=EXCLUDED.workload_roles,protected_paths=EXCLUDED.protected_paths,revision=project_agent_policies.revision+1,updated_at=now()`, projectID, policy.Version, runtimeJSON, policy.Runtime.IsolationProfile, workloads, protected); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO project_agent_policies(project_id,version,runtime,workload_roles,protected_paths,revision,updated_at) VALUES($1,$2,$3,$4,$5,1,now()) ON CONFLICT(project_id) DO UPDATE SET version=EXCLUDED.version,runtime=EXCLUDED.runtime,workload_roles=EXCLUDED.workload_roles,protected_paths=EXCLUDED.protected_paths,revision=project_agent_policies.revision+1,updated_at=now()`, projectID, policy.Version, runtimeJSON, workloads, protected); err != nil {
 		return err
 	}
 	roleIDs := make([]string, 0, len(roles))

@@ -20,6 +20,17 @@ in {
       default = "disposable-fixture";
       description = "Worker execution profile; only disposable-fixture is implemented.";
     };
+    sandboxDaemon = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      description = ''
+        Host Docker Sandboxes (sbx) daemon endpoint forwarded to the worker, set as
+        SBX_DAEMON. Required only for the docker-sandboxes execution backend on a
+        host that can host sandboxes; the host must run the sandboxd daemon and the
+        sbx CLI. When empty the worker fails closed (refuses the attempt) rather
+        than running unconfined. See docs/knowledge/sbx-interface.md.
+      '';
+    };
     environmentFile = lib.mkOption {
       type = lib.types.path;
       description = "Runtime environment file containing AP_WORKER_ID; the pre-issued worker token is read from the private 0600 token file in StateDirectory.";
@@ -37,6 +48,8 @@ in {
         AP_CONTROL_PLANE_URL = cfg.controlPlaneURL;
         AP_EXECUTION_PROFILE = cfg.executionProfile;
         AP_WORKER_TOKEN_FILE = "/var/lib/agent-platform-agent-worker/worker-token";
+      } // lib.optionalAttrs (cfg.sandboxDaemon != "") {
+        SBX_DAEMON = cfg.sandboxDaemon;
       };
       serviceConfig = {
         ExecStart = lib.getExe cfg.package;

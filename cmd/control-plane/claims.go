@@ -147,8 +147,7 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 	}
 	var workloadRolesRaw, runtimeRaw []byte
 	var policyRevision int64
-	var isolationProfile string
-	err = tx.QueryRow(r.Context(), `SELECT workload_roles,runtime,revision,isolation_profile FROM project_agent_policies WHERE project_id=$1 FOR SHARE`, projectID).Scan(&workloadRolesRaw, &runtimeRaw, &policyRevision, &isolationProfile)
+	err = tx.QueryRow(r.Context(), `SELECT workload_roles,runtime,revision FROM project_agent_policies WHERE project_id=$1 FOR SHARE`, projectID).Scan(&workloadRolesRaw, &runtimeRaw, &policyRevision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		issue := issueRecord{IssueKey: "claim:" + taskID + ":" + jobID + ":agent-policy-missing", Kind: "task", Severity: "error", ProjectID: projectID, TaskID: taskID, TaskRevision: revision, JobID: jobID, Capability: "agent-policy", Evidence: map[string]any{"reason": "agent_policy_missing", "projectId": projectID}}
 		writeClaimIssue(w, r, tx, issue, "agent_policy_missing", nil)
@@ -168,8 +167,7 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	runtimeConfig.IsolationProfile = isolationProfile
-	if runtimeConfig.Kind != "opencode" || !agentpolicy.SupportedIsolationProfiles[isolationProfile] {
+	if runtimeConfig.Kind != "opencode" {
 		issue := issueRecord{IssueKey: "claim:" + taskID + ":" + jobID + ":runtime-unavailable", Kind: "task", Severity: "error", ProjectID: projectID, TaskID: taskID, TaskRevision: revision, JobID: jobID, Capability: "runtime", Evidence: map[string]any{"reason": "unsupported_runtime_profile", "runtime": runtimeConfig}}
 		writeClaimIssue(w, r, tx, issue, "unsupported_runtime_profile", nil)
 		return

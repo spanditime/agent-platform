@@ -10,7 +10,7 @@ import (
 )
 
 func policyProjectWithSecrets(id, repositoryURL, sourceRevision string, secretRefs []string) map[string]any {
-	policy := policyTestDocument("disposable-fixture", "developer", `"cmd/**", "tests/**", "openspec/changes/**"`)
+	policy := policyTestDocument("developer", `"cmd/**", "tests/**", "openspec/changes/**"`)
 	quoted := make([]string, 0, len(secretRefs))
 	for _, ref := range secretRefs {
 		quoted = append(quoted, `"`+ref+`"`)

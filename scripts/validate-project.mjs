@@ -124,7 +124,7 @@ if (configuredPolicy) {
   if (agentPolicy.version !== 1) fail(configuredPolicy + ': version must be 1');
   if (agentPolicy.runtime?.kind !== 'opencode') fail(configuredPolicy + ': runtime.kind must be opencode');
   if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(agentPolicy.runtime?.version ?? '')) fail(configuredPolicy + ': runtime.version must be pinned');
-  if (agentPolicy.runtime?.isolationProfile !== 'disposable-fixture') fail(configuredPolicy + ': unsupported isolation profile ' + agentPolicy.runtime?.isolationProfile);
+  if (agentPolicy.runtime?.isolationProfile !== undefined) fail(configuredPolicy + ': runtime isolation profile must be declared in project.yaml execution.sandbox, not agent policy');
   if (agentPolicy.protectedPaths !== undefined) {
     if (!Array.isArray(agentPolicy.protectedPaths) || !agentPolicy.protectedPaths.length) fail(configuredPolicy + ': protectedPaths must be a non-empty array when declared');
     for (const scope of agentPolicy.protectedPaths ?? []) if (!validScope(scope)) fail(configuredPolicy + ': invalid protected path ' + scope);
