@@ -16,10 +16,16 @@ import (
 	"github.com/spanditime/agent-platform/internal/worker/runtime"
 )
 
+// CommandFunc runs a command with an explicit working directory and environment.
+// The worker supplies one that executes inside the attempt sandbox; nil keeps
+// local process execution for unit tests and the disposable fixture.
+type CommandFunc func(ctx context.Context, workdir string, env map[string]string, args ...string) (stdout, stderr string, exit int, err error)
+
 type Adapter struct {
 	Workspace string
 	Home      string
 	AuthEnv   map[string]string
+	Executor  CommandFunc
 }
 type Result struct {
 	BaselineCommit    string   `json:"baselineCommit"`
@@ -148,18 +154,40 @@ func (a *Adapter) command(ctx context.Context, args ...string) (string, string, 
 	if err := ctx.Err(); err != nil {
 		return "", "", -1, err
 	}
-	command := exec.Command("nix", append([]string{"develop", "path:" + a.Workspace, "--command"}, args...)...)
-	command.Dir = a.Workspace
-	command.Env = []string{"HOME=" + a.Home, "XDG_CONFIG_HOME=" + filepath.Join(a.Home, "config"), "XDG_DATA_HOME=" + filepath.Join(a.Home, "data"), "XDG_CACHE_HOME=" + filepath.Join(a.Home, "cache")}
+	envMap := map[string]string{
+		"HOME":            a.Home,
+		"XDG_CONFIG_HOME": filepath.Join(a.Home, "config"),
+		"XDG_DATA_HOME":   filepath.Join(a.Home, "data"),
+		"XDG_CACHE_HOME":  filepath.Join(a.Home, "cache"),
+	}
 	for _, key := range []string{"PATH", "NIX_REMOTE", "NIX_CONFIG", "SSL_CERT_FILE", "TMPDIR"} {
 		if value := os.Getenv(key); value != "" {
-			command.Env = append(command.Env, key+"="+value)
+			envMap[key] = value
 		}
 	}
 	for key, value := range a.AuthEnv {
 		if key == "HOME" || strings.HasPrefix(key, "XDG_") || strings.Contains(key, "=") {
 			return "", "", -1, fmt.Errorf("invalid agent environment key %q", key)
 		}
+		envMap[key] = value
+	}
+	fullArgs := append([]string{"develop", "path:" + a.Workspace, "--command"}, args...)
+	if a.Executor != nil {
+		stdout, stderr, exit, err := a.Executor(ctx, a.Workspace, envMap, append([]string{"nix"}, fullArgs...)...)
+		if err != nil {
+			if ctx.Err() != nil {
+				return stdout, stderr, exit, ctx.Err()
+			}
+			return stdout, stderr, exit, err
+		}
+		if exit != 0 {
+			return stdout, stderr, exit, fmt.Errorf("exit status %d", exit)
+		}
+		return stdout, stderr, 0, nil
+	}
+	command := exec.Command("nix", fullArgs...)
+	command.Dir = a.Workspace
+	for key, value := range envMap {
 		command.Env = append(command.Env, key+"="+value)
 	}
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

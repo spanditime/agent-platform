@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 fixture_dir="$(mktemp -d /tmp/agent-platform-m1-worker.XXXXXX)"
+mkdir -p "$fixture_dir/bin"
+install -m 755 tests/fixtures/isolation/fake-sbx.sh "$fixture_dir/bin/sbx"
+export PATH="$fixture_dir/bin:$PATH"
+export AP_FAKE_SBX_STATE="$fixture_dir/sbx-state"
 cleanup() {
   kill "${control_pid:-}" "${mock_pid:-}" "${worker_pid:-}" 2>/dev/null || true
   wait "${control_pid:-}" "${mock_pid:-}" "${worker_pid:-}" 2>/dev/null || true
@@ -14,7 +18,7 @@ for migration in migrations/*.up.sql; do psql -X -h "$fixture_dir" -p 55434 -d p
 go build -o "$fixture_dir/control-plane" ./cmd/control-plane
 go build -o "$fixture_dir/agent-worker" ./cmd/agent-worker
 mkdir "$fixture_dir/repo"
-cp templates/managed-project/flake.nix templates/managed-project/flake.lock "$fixture_dir/repo/"
+cp templates/managed-project/flake.nix templates/managed-project/flake.lock templates/managed-project/project.yaml "$fixture_dir/repo/"
 git -C "$fixture_dir/repo" init -q
 git -C "$fixture_dir/repo" -c user.name=Fixture -c user.email=fixture@example.invalid add .
 git -C "$fixture_dir/repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm baseline

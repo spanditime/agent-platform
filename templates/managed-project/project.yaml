@@ -1,0 +1,39 @@
+# Managed-project manifest template. The worker resolves execution.sandbox from
+# this file at the attempt revision; project.yaml is the single authority for the
+# sandbox profile.
+apiVersion: platform/v1alpha1
+kind: Project
+metadata:
+  id: fixture
+  name: Fixture project
+  description: Disposable managed-project template
+repository:
+  stableBranch: main
+knowledge:
+  specificationProvider: openspec
+  specs: openspec/specs
+  changes: openspec/changes
+  tasks: planning/tasks
+  roadmap: docs/product/roadmap.yaml
+  architecture: docs/architecture
+  lessons: docs/governance/lessons
+developmentEnvironment:
+  provider: nix-flake
+  flake: .
+  shell: default
+validation:
+  fast: [task, validate:fast]
+  full: [task, validate:full]
+  integration: [task, validate:integration]
+  architecture: [task, validate:architecture]
+  specs: [task, validate:specs]
+execution:
+  profile: docker-sandbox
+  supportedProfiles: [docker-sandbox]
+  maxParallelAgents: 1
+  sandbox:
+    backend: docker-sandboxes
+    image: example.invalid/opencode-agent:latest
+    writableAllowlist: [workspace, agent-home, tmp]
+    egressAllowlist: [control-plane-inference, git-broker]
+    resourceLimits: {cpu: "2", memory: 4Gi, timeout: 30m}

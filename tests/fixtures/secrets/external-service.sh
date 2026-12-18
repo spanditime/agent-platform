@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 fixture_dir="$(mktemp -d /tmp/agent-platform-secret-fixture.XXXXXX)"
+mkdir -p "$fixture_dir/bin"
+install -m 755 tests/fixtures/isolation/fake-sbx.sh "$fixture_dir/bin/sbx"
+export PATH="$fixture_dir/bin:$PATH"
+export AP_FAKE_SBX_STATE="$fixture_dir/sbx-state"
 control_port="$(node -e 'const net=require("net");const s=net.createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
 mock_port="$(node -e 'const net=require("net");const s=net.createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
 secret_value="external-api-secret-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
@@ -17,7 +21,7 @@ for migration in migrations/*.up.sql; do psql -X -h "$fixture_dir" -p 55435 -d p
 go build -o "$fixture_dir/control-plane" ./cmd/control-plane
 go build -o "$fixture_dir/agent-worker" ./cmd/agent-worker
 mkdir "$fixture_dir/repo" "$fixture_dir/mock"
-cp templates/managed-project/flake.nix templates/managed-project/flake.lock "$fixture_dir/repo/"
+cp templates/managed-project/flake.nix templates/managed-project/flake.lock templates/managed-project/project.yaml "$fixture_dir/repo/"
 git -C "$fixture_dir/repo" init -q
 git -C "$fixture_dir/repo" -c user.name=Fixture -c user.email=fixture@example.invalid add .
 git -C "$fixture_dir/repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm baseline

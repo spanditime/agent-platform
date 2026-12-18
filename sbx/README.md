@@ -89,8 +89,7 @@ SBX_DAEMON=tcp://host.docker.internal:2375 \
   --kit docker.io/matthisk/nix-direnv-kit:0.2.0 .
 ```
 
-The exact forwarding mechanism (socket mount vs CLI endpoint configuration) is
-still being verified; see `docs/knowledge/sbx-interface.md` for dated evidence.
+The worker forwards the same `SBX_DAEMON` endpoint, and the NixOS agent-worker module sets it from `sandboxDaemon`. Expose the host daemon Unix socket through an operator-approved TCP bridge on `host.docker.internal:2375` for in-sandbox testing; see `docs/knowledge/sbx-interface.md` and `docs/architecture/deployment-packaging.md` for the verified evidence and deployment steps.
 
 ## Manual equivalent
 

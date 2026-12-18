@@ -7,10 +7,15 @@ package isolation
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -45,6 +50,8 @@ type Profile struct {
 	WritableAllowlist []string       `json:"writableAllowlist" yaml:"writableAllowlist"`
 	EgressAllowlist   []string       `json:"egressAllowlist" yaml:"egressAllowlist"`
 	ResourceLimits    ResourceLimits `json:"resourceLimits" yaml:"resourceLimits"`
+	// Revision pins the manifest revision (SHA-256) that declared this profile.
+	Revision string `json:"revision,omitempty" yaml:"-"`
 }
 
 // Spec is the fully resolved launch specification for one attempt. It binds the
@@ -56,6 +63,18 @@ type Spec struct {
 	AgentHome string   // writable: private agent home
 	TmpDir    string   // writable: private temporary directory
 	ReadOnly  []string // read-only roots exposed to the sandbox
+	// Egress lists concrete hostname[:port] destinations resolved from the
+	// profile's symbolic egressAllowlist entries for this attempt. When empty the
+	// profile's egressAllowlist is used directly.
+	Egress []string
+}
+
+// ExecOptions carries the environment and working directory for a sandboxed
+// command. Values are passed to the backend without exposing secret material in
+// the command arguments.
+type ExecOptions struct {
+	Workdir string
+	Env     map[string]string
 }
 
 // Handle identifies a launched sandbox.
@@ -84,6 +103,24 @@ type Runtime interface {
 	Stop(ctx context.Context, handle Handle) error
 }
 
+// EnvironmentRuntime is an optional Runtime extension that supports an explicit
+// working directory and environment for a sandboxed command.
+type EnvironmentRuntime interface {
+	ExecWithOptions(ctx context.Context, handle Handle, options ExecOptions, args ...string) (ExecResult, error)
+}
+
+// Prober is an optional Runtime extension that runs preflight confinement
+// checks against a launched sandbox and returns named negative-check outcomes.
+type Prober interface {
+	Probe(ctx context.Context, handle Handle, spec Spec) (map[string]bool, error)
+}
+
+// Reconciler is an optional Runtime extension that removes leftover sandboxes
+// matching an ownership prefix and reports the cleaned identifiers.
+type Reconciler interface {
+	Reconcile(ctx context.Context, prefix string) ([]string, error)
+}
+
 // ParseProfile parses a managed-project manifest (project.yaml) and returns its
 // execution.sandbox profile. It rejects a manifest that names an unsupported
 // backend, keeping project.yaml the single authority for the sandbox profile.
@@ -98,6 +135,8 @@ func ParseProfile(raw []byte) (Profile, error) {
 		return Profile{}, fmt.Errorf("parse project manifest: %w", err)
 	}
 	profile := doc.Execution.Sandbox
+	sum := sha256.Sum256(raw)
+	profile.Revision = hex.EncodeToString(sum[:])
 	if profile.Backend != BackendDockerSandboxes {
 		return Profile{}, fmt.Errorf("%w: %q", ErrUnsupportedBackend, profile.Backend)
 	}
@@ -110,7 +149,163 @@ func ParseProfile(raw []byte) (Profile, error) {
 	if profile.ResourceLimits.Timeout == "" {
 		return Profile{}, errors.New("sandbox profile requires a resource timeout")
 	}
+	if _, err := profile.TimeoutDuration(); err != nil {
+		return Profile{}, err
+	}
+	if _, err := profile.CPUCount(); err != nil {
+		return Profile{}, err
+	}
+	if err := profile.ValidateWritableAllowlist(); err != nil {
+		return Profile{}, err
+	}
+	if profile.ResourceLimits.Memory == "" {
+		return Profile{}, errors.New("sandbox profile requires a memory limit")
+	}
 	return profile, nil
+}
+
+// TimeoutDuration parses the profile's wall-clock timeout.
+func (p Profile) TimeoutDuration() (time.Duration, error) {
+	raw := strings.TrimSpace(p.ResourceLimits.Timeout)
+	if raw == "" {
+		return 0, errors.New("sandbox profile requires a resource timeout")
+	}
+	// Accept compact Go durations such as 30m or 1h30m; time.ParseDuration also
+	// handles negative and zero values, which are rejected here.
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("invalid sandbox resource timeout %q", p.ResourceLimits.Timeout)
+	}
+	return d, nil
+}
+
+// CPUCount parses and validates the profile's CPU limit for the sbx CLI.
+func (p Profile) CPUCount() (int, error) {
+	raw := strings.TrimSpace(p.ResourceLimits.CPU)
+	cpus, err := strconv.Atoi(raw)
+	if err != nil || cpus < 1 {
+		return 0, fmt.Errorf("invalid sandbox CPU limit %q", p.ResourceLimits.CPU)
+	}
+	return cpus, nil
+}
+
+// MemoryLimit normalizes the profile memory limit to the binary-unit form sbx
+// accepts (for example 4Gi becomes 4g).
+func (p Profile) MemoryLimit() (string, error) {
+	raw := strings.TrimSpace(p.ResourceLimits.Memory)
+	if raw == "" {
+		return "", errors.New("sandbox profile requires a memory limit")
+	}
+	lower := strings.ToLower(raw)
+	switch {
+	case strings.HasSuffix(lower, "gi"):
+		lower = strings.TrimSuffix(lower, "gi") + "g"
+	case strings.HasSuffix(lower, "mi"):
+		lower = strings.TrimSuffix(lower, "mi") + "m"
+	}
+	digits := strings.TrimRight(lower, "gmk")
+	if digits == "" {
+		return "", fmt.Errorf("invalid sandbox memory limit %q", raw)
+	}
+	if _, err := strconv.ParseFloat(digits, 64); err != nil {
+		return "", fmt.Errorf("invalid sandbox memory limit %q", raw)
+	}
+	if strings.HasSuffix(lower, "g") || strings.HasSuffix(lower, "m") || strings.HasSuffix(lower, "k") || digits == lower {
+		return lower, nil
+	}
+	return "", fmt.Errorf("invalid sandbox memory limit %q", raw)
+}
+
+// ValidateWritableAllowlist checks that the profile declares only the known
+// writable labels and includes the attempt workspace.
+func (p Profile) ValidateWritableAllowlist() error {
+	seen := map[string]bool{}
+	var hasWorkspace bool
+	for _, label := range p.WritableAllowlist {
+		if seen[label] {
+			return fmt.Errorf("duplicate sandbox writable allowlist label %q", label)
+		}
+		seen[label] = true
+		switch label {
+		case "workspace":
+			hasWorkspace = true
+		case "agent-home", "tmp":
+		default:
+			return fmt.Errorf("unknown sandbox writable allowlist label %q", label)
+		}
+	}
+	if !hasWorkspace {
+		return errors.New("sandbox writable allowlist must include workspace")
+	}
+	return nil
+}
+
+// EgressDestinations returns the concrete destinations to allow for this attempt.
+func (s Spec) EgressDestinations() []string {
+	if len(s.Egress) > 0 {
+		return append([]string(nil), s.Egress...)
+	}
+	return append([]string(nil), s.Profile.EgressAllowlist...)
+}
+
+// WritableMounts returns the concrete host paths mapped from the profile's
+// symbolic writable allowlist in declaration order.
+func (s Spec) WritableMounts() ([]string, error) {
+	paths := make([]string, 0, len(s.Profile.WritableAllowlist))
+	for _, label := range s.Profile.WritableAllowlist {
+		var path string
+		switch label {
+		case "workspace":
+			path = s.Workspace
+		case "agent-home":
+			path = s.AgentHome
+		case "tmp":
+			path = s.TmpDir
+		default:
+			return nil, fmt.Errorf("unknown sandbox writable allowlist label %q", label)
+		}
+		if path == "" || !filepath.IsAbs(path) {
+			return nil, fmt.Errorf("sandbox writable path for %q must be absolute", label)
+		}
+		paths = append(paths, filepath.Clean(path))
+	}
+	if len(paths) == 0 {
+		return nil, errors.New("sandbox writable allowlist is empty")
+	}
+	return paths, nil
+}
+
+// Prepare creates the private writable directories required by the spec and
+// verifies that the workspace and read-only roots exist before launch.
+func (s Spec) Prepare() error {
+	if s.Workspace == "" || !filepath.IsAbs(s.Workspace) {
+		return errors.New("sandbox workspace must be absolute")
+	}
+	if _, err := s.WritableMounts(); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.Workspace, 0700); err != nil {
+		return err
+	}
+	if s.AgentHome != "" {
+		if err := os.MkdirAll(s.AgentHome, 0700); err != nil {
+			return err
+		}
+	}
+	if s.TmpDir != "" {
+		if err := os.MkdirAll(s.TmpDir, 0700); err != nil {
+			return err
+		}
+	}
+	for _, root := range s.ReadOnly {
+		if root == "" || !filepath.IsAbs(root) {
+			return fmt.Errorf("sandbox read-only root %q must be absolute", root)
+		}
+		if _, err := os.Stat(root); err != nil {
+			return fmt.Errorf("sandbox read-only root unavailable: %w", err)
+		}
+	}
+	return nil
 }
 
 // Violation describes a declared-policy breach detected during enforcement.
@@ -207,7 +402,7 @@ func (s Spec) EnforceRead(path string) *Violation {
 // profile egress allowlist.
 func (s Spec) EnforceEgress(destination string) *Violation {
 	dest := strings.TrimSpace(destination)
-	for _, allowed := range s.Profile.EgressAllowlist {
+	for _, allowed := range s.EgressDestinations() {
 		if strings.EqualFold(allowed, dest) || strings.HasPrefix(dest, allowed) {
 			return nil
 		}

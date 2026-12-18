@@ -183,16 +183,18 @@ func transientError(status int, err error) bool {
 }
 
 type workerConfig struct {
-	baseURL   string
-	workerID  string
-	tokenFile string
+	baseURL          string
+	workerID         string
+	tokenFile        string
+	executionProfile string
 }
 
 var workerUUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func loadWorkerConfig() (workerConfig, error) {
-	if os.Getenv("AP_EXECUTION_PROFILE") != "disposable-fixture" {
-		return workerConfig{}, errors.New("approved execution profile unavailable; only disposable-fixture is supported")
+	executionProfile := os.Getenv("AP_EXECUTION_PROFILE")
+	if executionProfile != "disposable-fixture" && executionProfile != "docker-sandbox" {
+		return workerConfig{}, errors.New("approved execution profile unavailable; supported profiles are docker-sandbox and disposable-fixture")
 	}
 	base := os.Getenv("AP_CONTROL_PLANE_URL")
 	parsed, err := url.Parse(base)
@@ -210,7 +212,7 @@ func loadWorkerConfig() (workerConfig, error) {
 	if tokenFile == "" {
 		return workerConfig{}, errors.New("AP_WORKER_TOKEN_FILE required")
 	}
-	return workerConfig{baseURL: strings.TrimRight(base, "/"), workerID: workerID, tokenFile: tokenFile}, nil
+	return workerConfig{baseURL: strings.TrimRight(base, "/"), workerID: workerID, tokenFile: tokenFile, executionProfile: executionProfile}, nil
 }
 
 func readWorkerToken(path string) (string, error) {
@@ -239,12 +241,20 @@ var (
 )
 
 type workerRunner struct {
-	cfg       workerConfig
-	client    client
-	baseDelay time.Duration
-	maxDelay  time.Duration
-	sleep     func(context.Context, time.Duration) error
-	randFloat func() float64
+	cfg            workerConfig
+	client         client
+	baseDelay      time.Duration
+	maxDelay       time.Duration
+	sleep          func(context.Context, time.Duration) error
+	randFloat      func() float64
+	sandboxRuntime isolation.Runtime
+}
+
+func (r *workerRunner) sandbox() isolation.Runtime {
+	if r.sandboxRuntime != nil {
+		return r.sandboxRuntime
+	}
+	return defaultSandboxRuntime()
 }
 
 func sleepContext(ctx context.Context, delay time.Duration) error {
@@ -299,7 +309,11 @@ func (r *workerRunner) wait(ctx context.Context, attempt int) error {
 
 func (r *workerRunner) register(ctx context.Context) (string, error) {
 	path := "/v1/workers/" + url.PathEscape(r.cfg.workerID) + "/register"
-	capabilities := map[string]string{"runtime": "opencode", "environment": "nix-flake", "profile": "disposable-fixture"}
+	profile := r.cfg.executionProfile
+	if profile == "" {
+		profile = "disposable-fixture"
+	}
+	capabilities := map[string]string{"runtime": "opencode", "environment": "nix-flake", "profile": profile}
 	for attempt := 1; ; attempt++ {
 		var response struct {
 			State string `json:"state"`
@@ -354,7 +368,7 @@ func (r *workerRunner) claimOnce(ctx context.Context) error {
 			if status == http.StatusNoContent {
 				return nil
 			}
-			return executeClaim(ctx, r.client, job)
+			return executeClaimWithRuntime(ctx, r.client, job, r.sandbox(), sandboxPrefix(r.cfg.workerID))
 		}
 		var apiErr *apiError
 		if errors.As(err, &apiErr) {
@@ -447,6 +461,10 @@ func run(ctx context.Context) error {
 }
 
 func executeClaim(ctx context.Context, c client, job claim) error {
+	return executeClaimWithRuntime(ctx, c, job, defaultSandboxRuntime(), sandboxPrefix(os.Getenv("AP_WORKER_ID")))
+}
+
+func executeClaimWithRuntime(ctx context.Context, c client, job claim, runtime isolation.Runtime, ownerPrefix string) error {
 	if err := validateClaim(job); err != nil {
 		if job.AttemptID != "" && job.FencingToken > 0 {
 			completeCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -454,6 +472,9 @@ func executeClaim(ctx context.Context, c client, job claim) error {
 			_, _ = c.post(completeCtx, "/v1/attempts/"+url.PathEscape(job.AttemptID)+"/complete", map[string]any{"fencingToken": job.FencingToken, "exitStatus": 1, "result": map[string]string{"error": "invalid_claim"}}, nil)
 		}
 		return err
+	}
+	if runtime == nil {
+		runtime = defaultSandboxRuntime()
 	}
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
@@ -498,29 +519,103 @@ func executeClaim(ctx context.Context, c client, job claim) error {
 		work, err = workspace.Checkout(runCtx, cloneURL, job.BaselineCommit, root, job.GitToken, c.token)
 	}
 	var sandboxEvidence map[string]any
+	var spec isolation.Spec
+	var sandboxTimeout time.Duration
 	if err == nil {
 		var profile isolation.Profile
 		profile, err = resolveSandboxProfile(work)
 		if err == nil {
+			spec, sandboxTimeout, err = buildSandboxSpec(work, root, profile, job)
+		}
+		if err == nil {
 			sandboxEvidence = map[string]any{
-				"backend":        profile.Backend,
-				"image":          profile.Image,
-				"resourceLimits": profile.ResourceLimits,
-				"verified":       false,
+				"backend":          profile.Backend,
+				"image":            profile.Image,
+				"profileRevision":  profile.Revision,
+				"resourceLimits":   profile.ResourceLimits,
+				"negativeChecks":   map[string]bool{},
+				"verified":         false,
+				"hostDaemonForwarded": os.Getenv("SBX_DAEMON") != "",
+			}
+			if docker, ok := runtime.(*isolation.Docker); ok && docker.HostDaemon != "" {
+				sandboxEvidence["hostDaemonForwarded"] = true
 			}
 		}
 	}
-	var result any
+	var handle isolation.Handle
+	var sandboxStarted, cleanupRecorded bool
 	var secretValues []string
+	stopSandbox := func() error {
+		if !sandboxStarted || cleanupRecorded {
+			return nil
+		}
+		cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancelCleanup()
+		stopErr := runtime.Stop(cleanupCtx, handle)
+		cleanupRecorded = true
+		cleanup := map[string]any{"stopped": stopErr == nil, "leftover": stopErr != nil}
+		if stopErr != nil {
+			cleanup["error"] = secretboundary.Redact(stopErr.Error(), secretValues)
+		}
+		sandboxEvidence["cleanup"] = cleanup
+		return stopErr
+	}
+	if err == nil {
+		if reconciler, ok := runtime.(isolation.Reconciler); ok {
+			cleaned, reconcileErr := reconciler.Reconcile(runCtx, ownerPrefix)
+			if reconcileErr != nil {
+				err = fmt.Errorf("sandbox reconcile failed: %w", reconcileErr)
+			} else if len(cleaned) > 0 {
+				sandboxEvidence["reconciled"] = cleaned
+			}
+		}
+	}
+	if err == nil {
+		handle, err = runtime.Launch(runCtx, spec)
+		if err != nil {
+			err = fmt.Errorf("isolation capability failure: %w", err)
+		} else {
+			sandboxStarted = true
+			sandboxEvidence["sandboxId"] = handle.ID
+		}
+	}
+	if err == nil {
+		if prober, ok := runtime.(isolation.Prober); ok {
+			checks, probeErr := prober.Probe(runCtx, handle, spec)
+			if checks != nil {
+				sandboxEvidence["negativeChecks"] = checks
+			}
+			if probeErr != nil {
+				err = fmt.Errorf("isolation preflight failed: %w", probeErr)
+			} else {
+				for name, passed := range checks {
+					if !passed {
+						err = fmt.Errorf("isolation preflight failed: %s", name)
+						break
+					}
+				}
+			}
+		}
+		if err == nil {
+			sandboxEvidence["verified"] = true
+		}
+	}
+	var result any
 	var testSteps []testStepResult
 	exit := 1
 	if err == nil {
-		adapter, adapterErr := opencode.New(work, filepath.Join(root, "agent-home"), nil)
+		adapter, adapterErr := opencode.New(work, spec.AgentHome, nil)
 		if adapterErr != nil {
 			err = adapterErr
 		} else {
+			adapter.Executor = sandboxCommandExecutor(runtime, handle)
+			execCtx, cancelExec := context.WithTimeout(runCtx, sandboxTimeout)
 			var captured opencode.Result
-			captured, err = adapter.ExecuteClaim(runCtx, job.BaselineCommit, job.ProviderID, job.Model, job.InferenceURL, job.InferenceToken, job.Definition.Scope)
+			captured, err = adapter.ExecuteClaim(execCtx, job.BaselineCommit, job.ProviderID, job.Model, job.InferenceURL, job.InferenceToken, job.Definition.Scope)
+			if err != nil && execCtx.Err() == context.DeadlineExceeded {
+				captured.Cancelled = true
+				err = fmt.Errorf("sandbox timeout: %w", execCtx.Err())
+			}
 			result = captured
 			exit = captured.ExitStatus
 			if err == nil {
@@ -530,15 +625,28 @@ func executeClaim(ctx context.Context, c client, job claim) error {
 					exit = 1
 					result = map[string]any{"error": err.Error(), "baselineCommit": job.BaselineCommit, "changedFiles": captured.ChangedFiles, "protectedPathViolations": violations, "captured": captured}
 				} else {
-					testSteps, secretValues, err = executeTestSteps(runCtx, c, job, work, root)
+					testSteps, secretValues, err = executeTestSteps(execCtx, c, job, runtime, handle, work, spec.TmpDir)
 					if err != nil {
 						exit = 1
-					} else {
-						err = publishFixtureChange(runCtx, work, job, c.token, &captured)
-						result = captured
-						exit = captured.ExitStatus
 					}
 				}
+			}
+			cancelExec()
+		}
+	}
+	if sandboxStarted {
+		if stopErr := stopSandbox(); stopErr != nil && err == nil {
+			err = fmt.Errorf("sandbox cleanup failed: %w", stopErr)
+			exit = 1
+		}
+	}
+	if err == nil {
+		if captured, ok := result.(opencode.Result); ok {
+			err = publishFixtureChange(runCtx, work, job, c.token, &captured)
+			result = captured
+			exit = captured.ExitStatus
+			if err != nil {
+				exit = 1
 			}
 		}
 	}
@@ -640,13 +748,38 @@ func testStepDirName(name string) string {
 	return value
 }
 
-func executeTestSteps(ctx context.Context, c client, job claim, work, root string) ([]testStepResult, []string, error) {
+func secretEnvName(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(name) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune('_')
+		}
+	}
+	return b.String()
+}
+
+func sandboxStepEnv(secretFiles map[string]string) map[string]string {
+	env := map[string]string{}
+	for _, key := range []string{"PATH", "LANG", "LC_ALL", "TMPDIR"} {
+		if value := os.Getenv(key); value != "" {
+			env[key] = value
+		}
+	}
+	for name, path := range secretFiles {
+		env["AP_SECRET_FILE_"+secretEnvName(name)] = path
+	}
+	return env
+}
+
+func executeTestSteps(ctx context.Context, c client, job claim, runtime isolation.Runtime, handle isolation.Handle, work, tmpDir string) ([]testStepResult, []string, error) {
 	if len(job.Definition.TestSteps) == 0 {
 		return nil, nil, nil
 	}
 	var results []testStepResult
 	var allValues []string
-	baseDir := filepath.Join(root, "secret-boundary")
+	baseDir := filepath.Join(tmpDir, "secret-boundary")
 	for _, step := range job.Definition.TestSteps {
 		if len(step.Command) == 0 {
 			return results, allValues, fmt.Errorf("test step %q has no approved command", step.Name)
@@ -676,11 +809,14 @@ func executeTestSteps(ctx context.Context, c client, job claim, work, root strin
 			}
 			secretFiles[ref] = path
 		}
-		stdout, stderr, exit, runErr := secretboundary.RunProcess(ctx, work, step.Command, secretFiles)
+		runResult, runErr := execInSandbox(ctx, runtime, handle, isolation.ExecOptions{Workdir: work, Env: sandboxStepEnv(secretFiles)}, step.Command...)
 		os.RemoveAll(stepDir)
-		redactedOutput := secretboundary.Redact(stdout, stepValues)
-		redactedError := secretboundary.Redact(stderr, stepValues)
-		results = append(results, testStepResult{Name: step.Name, ExitStatus: exit, Output: redactedOutput, ErrorOutput: redactedError})
+		if runErr == nil && runResult.ExitCode != 0 {
+			runErr = fmt.Errorf("exit status %d", runResult.ExitCode)
+		}
+		redactedOutput := secretboundary.Redact(runResult.Stdout, stepValues)
+		redactedError := secretboundary.Redact(runResult.Stderr, stepValues)
+		results = append(results, testStepResult{Name: step.Name, ExitStatus: runResult.ExitCode, Output: redactedOutput, ErrorOutput: redactedError})
 		allValues = append(allValues, stepValues...)
 		if runErr != nil {
 			return results, allValues, fmt.Errorf("test step %q failed: %s", step.Name, secretboundary.Redact(runErr.Error(), stepValues))
