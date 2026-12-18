@@ -17,18 +17,24 @@ in {
     };
     executionProfile = lib.mkOption {
       type = lib.types.str;
-      default = "disposable-fixture";
-      description = "Worker execution profile; only disposable-fixture is implemented.";
+      default = "docker-sandbox";
+      description = "Worker execution profile. Attempts always resolve execution.sandbox from project.yaml at the attempt revision and launch a Docker Sandbox; this value is reported in worker capabilities. Supported values are docker-sandbox and disposable-fixture.";
+    };
+    sandboxPackage = lib.mkOption {
+      type = lib.types.nullOr lib.types.package;
+      default = null;
+      description = "Optional Docker Sandboxes (sbx) CLI package placed on the worker PATH. The host must run a reachable sandboxd daemon and provide sbx by default; docker-sbx is unfree in nixpkgs, so operators may set sandboxPackage explicitly.";
     };
     sandboxDaemon = lib.mkOption {
       type = lib.types.str;
       default = "";
       description = ''
         Host Docker Sandboxes (sbx) daemon endpoint forwarded to the worker, set as
-        SBX_DAEMON. Required only for the docker-sandboxes execution backend on a
-        host that can host sandboxes; the host must run the sandboxd daemon and the
-        sbx CLI. When empty the worker fails closed (refuses the attempt) rather
-        than running unconfined. See docs/knowledge/sbx-interface.md.
+        SBX_DAEMON. The host must provide the sbx CLI and run the sandboxd daemon
+        when the worker runs inside a dev sandbox, so attempts launch sibling
+        microVMs at the host level. When no host daemon is reachable the worker fails
+        closed (refuses the attempt) rather than running unconfined. See
+        docs/knowledge/sbx-interface.md and docs/architecture/deployment-packaging.md.
       '';
     };
     environmentFile = lib.mkOption {
@@ -43,7 +49,9 @@ in {
       wantedBy = [ "multi-user.target" ];
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
-      path = [ pkgs.git pkgs.nix ];
+      # The host must make the sbx CLI and sandboxd available on PATH; the worker
+      # fails closed if they are missing. No rootful Docker socket is exposed.
+      path = [ pkgs.git pkgs.nix ] ++ lib.optional (cfg.sandboxPackage != null) cfg.sandboxPackage;
       environment = {
         AP_CONTROL_PLANE_URL = cfg.controlPlaneURL;
         AP_EXECUTION_PROFILE = cfg.executionProfile;

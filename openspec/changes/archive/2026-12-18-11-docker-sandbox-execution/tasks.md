@@ -9,9 +9,9 @@
 ## 2. Backend integration
 
 - [x] 2.1 Introduce an `isolation.Runtime` interface (`Launch`/`Stop`/`Exec`) so the sandbox backend is swappable and unit-testable without a real `sbx`.
-- [ ] 2.2 Implement the Docker Sandboxes launch path in the worker: resolve the profile at the attempt revision, start the microVM with the writable allowlist, read-only runtime and default-deny egress.
-- [ ] 2.3 Implement sandbox lifecycle: terminate the whole sandbox on cancellation/timeout/completion; escalate within a bounded interval; reconcile leftover sandboxes.
-- [ ] 2.4 Fail closed when the backend, profile or image is unavailable or no host `sbx` daemon is reachable; forward the host daemon socket when running inside a dev sandbox so launches create sibling microVMs; record backend, profile revision and negative-check results in attempt evidence.
+- [x] 2.2 Implement the Docker Sandboxes launch path in the worker: resolve the profile at the attempt revision, start the microVM with the writable allowlist, read-only runtime and default-deny egress.
+- [x] 2.3 Implement sandbox lifecycle: terminate the whole sandbox on cancellation/timeout/completion; escalate within a bounded interval; reconcile leftover sandboxes.
+- [x] 2.4 Fail closed when the backend, profile or image is unavailable or no host `sbx` daemon is reachable; forward the host daemon socket when running inside a dev sandbox so launches create sibling microVMs; record backend, profile revision and negative-check results in attempt evidence.
 - [x] 2.5 Add the host `sbx` daemon forwarding to the in-repo dev-sandbox kit (`sbx/opencode-deepseek`) — a capability/allow rule for the host daemon endpoint and a documented `sbx run` invocation — so later agents can launch sibling microVMs from inside this repository's dev sandbox.
 
 ## 3. Interface verification
@@ -27,7 +27,7 @@
 ## 5. Verification and handoff
 
 - [x] 5.1 Run `task validate:fast`, `task validate:postgres` and the runnable isolation fixtures; record skipped real-`sbx` checks explicitly; update `changelog.md` with actual results and material limitations.
-- [ ] 5.2 Add the real-backend verification to the minimal NixOS deployment run (host that can host sandboxes) and document how to forward the host `sbx` daemon socket for in-sandbox testing.
+- [x] 5.2 Add the real-backend verification to the minimal NixOS deployment run (host that can host sandboxes) and document how to forward the host `sbx` daemon socket for in-sandbox testing.
 - [x] 5.3 Update `docs/product/roadmap.yaml` (re-add `REQ-ISO-*` to M2) and submit for human Git review.
 
 ## Workflow follow-up

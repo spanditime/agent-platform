@@ -2,6 +2,10 @@
 set -euo pipefail
 trap 'echo "M1 fixture failed at line $LINENO" >&2' ERR
 fixture_dir="$(mktemp -d /tmp/agent-platform-forgejo-runner.XXXXXX)"
+mkdir -p "$fixture_dir/bin"
+install -m 755 tests/fixtures/isolation/fake-sbx.sh "$fixture_dir/bin/sbx"
+export PATH="$fixture_dir/bin:$PATH"
+export AP_FAKE_SBX_STATE="$fixture_dir/sbx-state"
 port="$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
 password="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 secret="$(od -An -N20 -tx1 /dev/urandom | tr -d ' \n')"
@@ -51,7 +55,8 @@ jobs:
     steps:
       - run: echo 'independent fixture CI passed'
 YAML
-cp templates/managed-project/flake.nix templates/managed-project/flake.lock "$fixture_dir/checkout/"
+cp templates/managed-project/flake.nix templates/managed-project/flake.lock templates/managed-project/project.yaml "$fixture_dir/checkout/"
+git -C "$fixture_dir/checkout" add project.yaml
 git -C "$fixture_dir/checkout" add .forgejo/workflows/ci.yml flake.nix flake.lock
 git -C "$fixture_dir/checkout" commit -qm 'Add trusted fixture workflow'
 git -C "$fixture_dir/checkout" push -q "http://fixture:$password@127.0.0.1:$port/fixture/fixture.git" main
