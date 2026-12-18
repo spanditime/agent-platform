@@ -66,6 +66,24 @@ The setup script bind-mounts the repository read-write into the sandbox, so edit
 
 `SBX_NAME` selects the sandbox (default `agent-platform-deepseek`).
 
+## Side-by-side sandbox lifecycle helper
+
+`sbx/setup-sbx.sh` keeps the interactive OpenCode setup as its default mode and adds explicit worker-shaped side-by-side lifecycle actions:
+
+```bash
+./sbx/setup-sbx.sh create --name <name> [--workspace PATH] [--image IMAGE] \
+  [--cpus N] [--memory SIZE] [--egress HOST[:PORT]]... [--read-only PATH]...
+./sbx/setup-sbx.sh inspect --name <name> --json
+./sbx/setup-sbx.sh exec --name <name> [--workdir PATH] -- COMMAND...
+./sbx/setup-sbx.sh stop --name <name>
+./sbx/setup-sbx.sh remove --name <name>
+./sbx/setup-sbx.sh deployment-test --name <name> [--image IMAGE]
+```
+
+Create resolves the project sandbox profile from `project.yaml` when `yq` is available (image/template, CPU/memory limits, writable `workspace`/`agent-home`/`tmp` mounts), mounts read-only runtime roots (`/nix/store` when present or `AP_SANDBOX_READONLY`), applies only sandbox-scoped egress allow rules given with `--egress`, and runs preflight checks for default-deny, outside write/read denial and read-only runtime enforcement. It cleans up the sandbox and private state on preflight or teardown failure. A missing `sbx`, stopped/unreachable daemon or unavailable image fails clearly; there is no unconfined fallback.
+
+`deployment-test` creates a side-by-side sandbox, verifies confinement and runtime/tool access, runs a disposable PostgreSQL/control-plane/pending-worker smoke and removes everything on exit. Run it inside `nix develop path:.` (the host Go build needs the devShell C toolchain). See [docs/knowledge/sbx-side-by-side-deployment.md](../docs/knowledge/sbx-side-by-side-deployment.md) for verified commands, limitations and current deployment blockers.
+
 ## Launching sibling microVMs (host daemon forwarding)
 
 Docker Sandboxes do not nest, so a worker running inside this dev sandbox cannot
