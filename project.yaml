@@ -39,7 +39,9 @@ execution:
   maxFixAttempts: 3
   sandbox:
     backend: docker-sandboxes
-    image: docker.io/matthisk/opencode-agent:latest
+    kit: docker.io/sbx/opencode@sha256:3352ff419c8c808cc8735b18eedf51daa107fb4f20821c3bc2e84106a26d942c
+    kits:
+      - docker.io/matthisk/nix-direnv-kit@sha256:c5865d25e0d0f3ab949b15da8eb7d81a2ddc7852beed3dff8212ce94e795491e
     writableAllowlist: [workspace, agent-home, tmp]
     egressAllowlist: [control-plane-inference, git-broker, approved-providers]
     resourceLimits:

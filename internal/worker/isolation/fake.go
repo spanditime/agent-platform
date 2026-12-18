@@ -39,8 +39,8 @@ func (f *Fake) Launch(ctx context.Context, spec Spec) (Handle, error) {
 	if spec.Profile.Backend != BackendDockerSandboxes {
 		return Handle{}, fmt.Errorf("%w: %q", ErrUnsupportedBackend, spec.Profile.Backend)
 	}
-	if spec.Profile.Image == "" {
-		return Handle{}, fmt.Errorf("%w: profile omits image", ErrUnavailableImage)
+	if spec.Profile.Kit == "" {
+		return Handle{}, fmt.Errorf("%w: profile omits kit", ErrUnavailableKit)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

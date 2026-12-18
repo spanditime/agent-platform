@@ -66,30 +66,56 @@ The setup script bind-mounts the repository read-write into the sandbox, so edit
 
 `SBX_NAME` selects the sandbox (default `agent-platform-deepseek`).
 
+## Side-by-side sandbox lifecycle helper
+
+`sbx/setup-sbx.sh` keeps the interactive OpenCode setup as its default mode and adds explicit worker-shaped side-by-side lifecycle actions:
+
+```bash
+./sbx/setup-sbx.sh create --name <name> [--workspace PATH] [--kit KIT] [--mixin KIT]... \
+  [--cpus N] [--memory SIZE] [--egress HOST[:PORT]]... [--read-only PATH]...
+./sbx/setup-sbx.sh inspect --name <name> --json
+./sbx/setup-sbx.sh exec --name <name> [--workdir PATH] -- COMMAND...
+./sbx/setup-sbx.sh stop --name <name>
+./sbx/setup-sbx.sh remove --name <name>
+./sbx/setup-sbx.sh deployment-test --name <name> [--kit KIT] [--mixin KIT]...
+```
+
+Create resolves the project sandbox profile from `project.yaml` when `yq` is available: the base agent `kit` (for example `docker.io/sbx/opencode@sha256:...`), optional `kits` mixins (for example the `nix-direnv-kit` that supplies Nix), CPU/memory limits and writable `workspace`/`agent-home`/`tmp` mounts. `--kit` overrides the base kit and `--mixin` appends mixins. It applies only sandbox-scoped egress allow rules given with `--egress`, runs preflight checks for default-deny and outside write/read denial (plus read-only-root checks when `--read-only` or `AP_SANDBOX_READONLY` is set), and cleans up the sandbox and private state on preflight or teardown failure. The kit's own isolated Nix store is used; host `/nix/store` is not mounted by default because it would shadow the kit store. A missing `sbx`, stopped/unreachable daemon or unavailable kit fails clearly; there is no unconfined fallback.
+
+`deployment-test` creates a side-by-side sandbox, verifies confinement, workspace visibility, in-sandbox `opencode` and `nix`, runs a disposable PostgreSQL/control-plane/pending-worker smoke with the `docker-sandbox` profile and removes everything on exit. Run it inside `nix develop path:.` (the host Go build needs the devShell C toolchain). See [docs/knowledge/sbx-side-by-side-deployment.md](../docs/knowledge/sbx-side-by-side-deployment.md) for verified commands, limitations and follow-up evidence.
+
+## Using `sbx` inside the development sandbox
+
+`./sbx/setup-sbx.sh` mounts the host `sbx` CLI binary at `/usr/local/libexec/sbx`, the host `sandboxd` state socket directory at `/home/agent/.local/state/sandboxes/sandboxes`, and the host Docker Sandboxes auth/config paths into the development sandbox. The `opencode-deepseek` mixin installs a small `/usr/local/bin/sbx` wrapper that reuses those mounts and invokes the CLI as root (the socket peer identity exposed through the sandbox mount is UID 0; passwordless `sudo` is available to the sandbox agent user). This makes `sbx exec -it <dev-sandbox> sbx ...` work and lets the in-sandbox CLI create sibling microVMs instead of attempting nested sandboxes. Recreate an existing pre-change sandbox once (`sbx rm <name> -f && ./sbx/setup-sbx.sh`) so the mounts and updated kit are present.
+
+**Security follow-up:** giving a sandbox access to the host `sbx` binary/socket and Docker Sandboxes auth/config is a temporary development workaround and is a security risk because the sandbox can control the host daemon. As soon as Docker Sandboxes supports running a VM inside a sandbox (`sbx` nested virtualization/VM-in-VM), migrate to that mechanism instead of exposing the host `sbx` CLI/socket to sandboxes, and remove these mounts and wrapper.
+
 ## Launching sibling microVMs (host daemon forwarding)
 
 Docker Sandboxes do not nest, so a worker running inside this dev sandbox cannot
-launch a nested `sbx` microVM. Instead, in-sandbox `sbx` invocations are forwarded
-to the host `sbx` daemon so they create **sibling** microVMs at the host level. The
-`opencode-deepseek` mixin allows egress to the host daemon endpoint
-(`host.docker.internal:2375`); point `sbx` at it with the `SBX_DAEMON` environment
-variable when the host daemon listens elsewhere. When no host daemon is reachable,
-the worker fails closed rather than degrading to an unconfined launch.
+launch a nested `sbx` microVM. Instead, `./sbx/setup-sbx.sh` shares the host
+`sandboxd` socket state and config with the dev sandbox and exposes the host
+`sbx` CLI, so in-sandbox `sbx` invocations create **sibling** microVMs at the
+host level. When the host daemon is unreachable, the CLI/worker fails closed
+rather than degrading to an unconfined launch.
 
-This host-daemon egress policy is **required** for the Forgejo Actions Runner and
-the worker to launch sibling microVMs: without it, any attempt to start a sandbox
-from inside the dev sandbox is denied by the default-deny network policy. The
-isolation fixture (`tests/fixtures/isolation/sbx-interface.sh`) verifies the policy
-is enabled and fails when it is missing.
+The host-daemon egress policy (`host.docker.internal:2375`) remains checked by
+the isolation fixture, although the verified v0.54.0 in-sandbox CLI path uses
+the mounted socket rather than a TCP bridge; `SBX_DAEMON` did not redirect the
+CLI in this environment. The isolation fixture
+(`tests/fixtures/isolation/sbx-interface.sh`) still verifies default-deny and
+host-daemon policy prerequisites.
 
 ```bash
 # From inside the dev sandbox, launch a sibling microVM on the host:
-SBX_DAEMON=tcp://host.docker.internal:2375 \
-  sbx run opencode --name agent-platform-sibling \
+sbx run opencode --name agent-platform-sibling \
   --kit docker.io/matthisk/nix-direnv-kit:0.2.0 .
 ```
 
-The worker forwards the same `SBX_DAEMON` endpoint, and the NixOS agent-worker module sets it from `sandboxDaemon`. Expose the host daemon Unix socket through an operator-approved TCP bridge on `host.docker.internal:2375` for in-sandbox testing; see `docs/knowledge/sbx-interface.md` and `docs/architecture/deployment-packaging.md` for the verified evidence and deployment steps.
+The worker's `sandboxDaemon` module setting still exports `SBX_DAEMON` for
+service environments; in-sandbox manual/worker CLI use relies on the mounted
+socket and `/usr/local/bin/sbx` wrapper. See `docs/knowledge/sbx-interface.md`
+and `docs/architecture/deployment-packaging.md` for verified evidence and steps.
 
 ## Manual equivalent
 

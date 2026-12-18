@@ -2,7 +2,8 @@
 
 ## 1. Harness and prerequisites
 
-- [ ] 1.1 Confirm `06d-side-by-side-sbx-deployment-test` is implemented and its side-by-side sandbox interface is available; record any prerequisite gap as a blocker.
+- [ ] 1.0 Track the security follow-up from `06d`/`06g`: as soon as Docker Sandboxes supports VM-in-VM/nested sandboxing, migrate to it and remove the temporary host `sbx` CLI/socket/auth mounts and wrapper instead of giving sandboxes access to the host `sbx` daemon.
+- [ ] 1.1 Confirm `06d-side-by-side-sbx-deployment-test` and `06g-project-sandbox-kit-profile` are implemented and their sandbox interfaces are available; record any prerequisite gap as a blocker.
 - [ ] 1.2 Add a reproducible sandbox-in-sandbox deployment harness/script and runbook that verifies `SBX_DAEMON` host-daemon forwarding and deploys PostgreSQL, control plane, Forgejo, Actions runner, mock/local-compatible inference and an agent worker for a small synthetic test repository.
 - [ ] 1.3 Seed the simple test repository with `project.yaml`, `.agent-platform/agents.yml`, roles, one approved bounded change, branch protection and a real CI workflow; pin Forgejo/runner/image versions and keep credentials disposable and redacted.
 

@@ -30,8 +30,8 @@ var (
 	// ErrBackendUnavailable is returned when the backend cannot initialize or its
 	// host daemon is unreachable. The attempt fails closed.
 	ErrBackendUnavailable = errors.New("sandbox backend unavailable")
-	// ErrUnavailableImage is returned when a required sandbox image is missing.
-	ErrUnavailableImage = errors.New("sandbox image unavailable")
+	// ErrUnavailableKit is returned when a required sandbox kit is missing.
+	ErrUnavailableKit = errors.New("sandbox kit unavailable")
 )
 
 // ResourceLimits bound the CPU, memory and wall-clock time of a sandboxed attempt.
@@ -46,7 +46,8 @@ type ResourceLimits struct {
 // project revision and enforced identically for operator-local and control-plane runs.
 type Profile struct {
 	Backend           string         `json:"backend" yaml:"backend"`
-	Image             string         `json:"image" yaml:"image"`
+	Kit               string         `json:"kit" yaml:"kit"`
+	Kits              []string       `json:"kits,omitempty" yaml:"kits,omitempty"`
 	WritableAllowlist []string       `json:"writableAllowlist" yaml:"writableAllowlist"`
 	EgressAllowlist   []string       `json:"egressAllowlist" yaml:"egressAllowlist"`
 	ResourceLimits    ResourceLimits `json:"resourceLimits" yaml:"resourceLimits"`
@@ -140,8 +141,21 @@ func ParseProfile(raw []byte) (Profile, error) {
 	if profile.Backend != BackendDockerSandboxes {
 		return Profile{}, fmt.Errorf("%w: %q", ErrUnsupportedBackend, profile.Backend)
 	}
-	if profile.Image == "" {
-		return Profile{}, fmt.Errorf("%w: missing image", ErrUnavailableImage)
+	if strings.TrimSpace(profile.Kit) == "" {
+		return Profile{}, fmt.Errorf("%w: missing kit", ErrUnavailableKit)
+	}
+	if strings.ContainsAny(profile.Kit, " \t\r\n") {
+		return Profile{}, fmt.Errorf("%w: invalid kit reference", ErrUnavailableKit)
+	}
+	seenKits := map[string]bool{}
+	for _, kit := range profile.Kits {
+		if strings.TrimSpace(kit) == "" || strings.ContainsAny(kit, " \t\r\n") {
+			return Profile{}, fmt.Errorf("%w: invalid mixin kit reference", ErrUnavailableKit)
+		}
+		if kit == profile.Kit || seenKits[kit] {
+			return Profile{}, fmt.Errorf("%w: duplicate kit reference", ErrUnavailableKit)
+		}
+		seenKits[kit] = true
 	}
 	if len(profile.WritableAllowlist) == 0 {
 		return Profile{}, errors.New("sandbox profile requires a writable allowlist")

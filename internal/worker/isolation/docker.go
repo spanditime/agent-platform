@@ -92,9 +92,9 @@ func (d *Docker) run(ctx context.Context, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func imageFailure(output string) bool {
+func kitFailure(output string) bool {
 	lower := strings.ToLower(output)
-	for _, marker := range []string{"image", "template", "manifest unknown", "pull access", "not found"} {
+	for _, marker := range []string{"kit", "image", "template", "manifest unknown", "pull access", "denied", "forbidden", "403", "not found"} {
 		if strings.Contains(lower, marker) {
 			return true
 		}
@@ -108,8 +108,8 @@ func (d *Docker) Launch(ctx context.Context, spec Spec) (Handle, error) {
 	if spec.Profile.Backend != BackendDockerSandboxes {
 		return Handle{}, fmt.Errorf("%w: %q", ErrUnsupportedBackend, spec.Profile.Backend)
 	}
-	if spec.Profile.Image == "" {
-		return Handle{}, fmt.Errorf("%w: profile omits image", ErrUnavailableImage)
+	if strings.TrimSpace(spec.Profile.Kit) == "" {
+		return Handle{}, fmt.Errorf("%w: profile omits kit", ErrUnavailableKit)
 	}
 	if err := spec.Prepare(); err != nil {
 		return Handle{}, err
@@ -136,9 +136,12 @@ func (d *Docker) Launch(ctx context.Context, spec Spec) (Handle, error) {
 	if err != nil {
 		return Handle{}, err
 	}
-	args := []string{"--no-input", "create", "--name", id, "--cpus", strconv.Itoa(cpus), "--memory", memory, "--no-progress", "--template", spec.Profile.Image}
-	// The agent positional defaults to OpenCode, matching the pinned runtime.
-	args = append(args, "opencode")
+	args := []string{"--no-input", "create", "--name", id, "--cpus", strconv.Itoa(cpus), "--memory", memory, "--no-progress"}
+	for _, kit := range spec.Profile.Kits {
+		args = append(args, "--kit", kit)
+	}
+	// The positional kit reference selects the base agent sandbox definition.
+	args = append(args, spec.Profile.Kit)
 	mounted := map[string]bool{}
 	workspace := filepath.Clean(spec.Workspace)
 	// The workspace is always the primary sandbox workspace; it is writable only
@@ -177,8 +180,8 @@ func (d *Docker) Launch(ctx context.Context, spec Spec) (Handle, error) {
 		mounted[clean] = true
 	}
 	if out, err := d.run(ctx, args...); err != nil {
-		if imageFailure(out + " " + err.Error()) {
-			return Handle{}, fmt.Errorf("%w: %s", ErrUnavailableImage, err)
+		if kitFailure(out + " " + err.Error()) {
+			return Handle{}, fmt.Errorf("%w: %s", ErrUnavailableKit, err)
 		}
 		return Handle{}, err
 	}

@@ -75,7 +75,7 @@ func TestParseProfileReadsManifestExecution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("repository profile rejected: %v", err)
 	}
-	if profile.Backend != BackendDockerSandboxes || profile.Image == "" || len(profile.WritableAllowlist) == 0 || len(profile.EgressAllowlist) == 0 {
+	if profile.Backend != BackendDockerSandboxes || profile.Kit == "" || len(profile.WritableAllowlist) == 0 || len(profile.EgressAllowlist) == 0 {
 		t.Fatalf("repository profile incomplete: %+v", profile)
 	}
 }

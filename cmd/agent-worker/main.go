@@ -535,7 +535,8 @@ func executeClaimWithRuntime(ctx context.Context, c client, job claim, runtime i
 		if err == nil {
 			sandboxEvidence = map[string]any{
 				"backend":             profile.Backend,
-				"image":               profile.Image,
+				"kit":                 profile.Kit,
+				"kits":                profile.Kits,
 				"profileRevision":     profile.Revision,
 				"resourceLimits":      profile.ResourceLimits,
 				"negativeChecks":      map[string]bool{},

@@ -59,7 +59,7 @@ for (const [index, m] of milestones.entries()) {
   for (const ref of m.changeRefs ?? []) exists(ref, `roadmap ${m.id} changeRef`);
 }
 const requirementIds = new Set();
-function collectRequirementIds(dir) {
+function collectRequirementIds(dir, { allowExisting = false, seen = new Set() } = {}) {
   if (!fs.existsSync(dir)) return;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
@@ -67,16 +67,20 @@ function collectRequirementIds(dir) {
     const spec = path.join(child, 'spec.md');
     if (fs.existsSync(spec)) {
       for (const match of fs.readFileSync(spec, 'utf8').matchAll(/^### Requirement: (REQ-[A-Z]+-\d{3})\b/gm)) {
-        if (requirementIds.has(match[1])) fail(`OpenSpec: duplicate requirement ${match[1]}`);
-        requirementIds.add(match[1]);
+        const id = match[1];
+        if (seen.has(id)) fail(`OpenSpec: duplicate requirement ${id}`);
+        if (requirementIds.has(id) && !allowExisting) fail(`OpenSpec: duplicate requirement ${id}`);
+        seen.add(id);
+        requirementIds.add(id);
       }
     } else {
-      collectRequirementIds(child);
+      collectRequirementIds(child, { allowExisting, seen });
     }
   }
 }
 collectRequirementIds('openspec/specs');
 const changeNumbers = new Set();
+const changeRequirementIds = new Set();
 for (const entry of fs.readdirSync('openspec/changes', { withFileTypes: true })) {
   if (!entry.isDirectory() || entry.name === 'archive') continue;
   const match = entry.name.match(/^(\d{2}[a-z]?)-[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -87,7 +91,9 @@ for (const entry of fs.readdirSync('openspec/changes', { withFileTypes: true }))
   } else {
     changeNumbers.add(match[1]);
   }
-  collectRequirementIds(path.join('openspec/changes', entry.name, 'specs'));
+  // Active delta specs may repeat an existing requirement ID when modifying or
+  // removing accepted behavior; they may not introduce duplicate new IDs.
+  collectRequirementIds(path.join('openspec/changes', entry.name, 'specs'), { allowExisting: true, seen: changeRequirementIds });
 }
 for (const milestone of milestones) for (const id of milestone.requirementIds ?? []) {
   if (!requirementIds.has(id)) fail(`roadmap ${milestone.id}: unknown requirement ${id}`);
