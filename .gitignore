@@ -2,6 +2,9 @@
 .direnv/
 .envrc
 
+# Temporary local credentials for real-provider dogfooding validation
+test.env
+
 # Locally built binaries
 /agent-worker
 /control-plane

@@ -618,6 +618,7 @@ func executeClaimWithRuntime(ctx context.Context, c client, job claim, runtime i
 			err = adapterErr
 		} else {
 			adapter.Executor = sandboxCommandExecutor(runtime, handle)
+			adapter.ReasoningEffort = strings.TrimSpace(os.Getenv("AP_OPENCODE_REASONING_EFFORT"))
 			execCtx, cancelExec := context.WithTimeout(runCtx, sandboxTimeout)
 			attempt, attemptErr := runAgentSession(execCtx, job, runtime, handle, work, adapter, executionConfig.PreCommit, maxFixAttemptsFor(job, executionConfig))
 			attemptState = attempt

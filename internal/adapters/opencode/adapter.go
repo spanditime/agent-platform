@@ -27,6 +27,10 @@ type Adapter struct {
 	Home      string
 	AuthEnv   map[string]string
 	Executor  CommandFunc
+	// ReasoningEffort optionally sets an OpenAI-compatible reasoning_effort
+	// body field on the claim model (for example "low"). Empty leaves the
+	// provider default unchanged.
+	ReasoningEffort string
 
 	redactionTokens []string
 }
@@ -88,7 +92,11 @@ func (a *Adapter) ConfigureClaim(providerID, model, inferenceURL, inferenceToken
 	if providerID == "chatgpt" {
 		packageName = "@opencode/ai/providers/openai/responses"
 	}
-	config := map[string]any{"$schema": "https://opencode.ai/config.json", "providers": map[string]any{provider: map[string]any{"name": "Agent Platform claim", "env": []string{"AP_INFERENCE_TOKEN"}, "package": packageName, "settings": map[string]string{"baseURL": inferenceURL}, "models": map[string]any{model: map[string]any{"modelID": model, "name": model, "limit": map[string]int{"context": 32768, "output": 8192}}}}}}
+	modelConfig := map[string]any{"modelID": model, "name": model, "limit": map[string]int{"context": 32768, "output": 8192}}
+	if a.ReasoningEffort != "" && providerID != "chatgpt" {
+		modelConfig["body"] = map[string]string{"reasoning_effort": a.ReasoningEffort}
+	}
+	config := map[string]any{"$schema": "https://opencode.ai/config.json", "providers": map[string]any{provider: map[string]any{"name": "Agent Platform claim", "env": []string{"AP_INFERENCE_TOKEN"}, "package": packageName, "settings": map[string]string{"baseURL": inferenceURL}, "models": map[string]any{model: modelConfig}}}}
 	configData, err := json.Marshal(config)
 	if err != nil {
 		return "", nil, err

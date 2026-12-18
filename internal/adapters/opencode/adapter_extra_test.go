@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -47,6 +48,51 @@ func TestExecuteClaimRejectsIncompleteOrRemoteClaims(t *testing.T) {
 		if _, err := adapter.ExecuteClaim(context.Background(), args[0], args[1], args[2], args[3], args[4], args[5]); err == nil {
 			t.Fatalf("%s claim accepted", name)
 		}
+	}
+}
+
+func TestConfigureClaimReasoningEffort(t *testing.T) {
+	token := strings.Repeat("a", 64)
+	url := "http://127.0.0.1:8080/v1/inference/x"
+	readModelBody := func(t *testing.T, adapter *Adapter, providerID, model string) map[string]string {
+		t.Helper()
+		if _, cleanup, err := adapter.ConfigureClaim(providerID, model, url, token); err != nil {
+			t.Fatalf("ConfigureClaim: %v", err)
+		} else {
+			defer cleanup()
+		}
+		data, err := os.ReadFile(filepath.Join(adapter.Home, "config", "opencode", "opencode.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var config struct {
+			Providers map[string]struct {
+				Models map[string]struct {
+					Body map[string]string `json:"body"`
+				} `json:"models"`
+			} `json:"providers"`
+		}
+		if err := json.Unmarshal(data, &config); err != nil {
+			t.Fatal(err)
+		}
+		for _, provider := range config.Providers {
+			return provider.Models[model].Body
+		}
+		t.Fatal("no provider in generated config")
+		return nil
+	}
+
+	adapter := &Adapter{Home: t.TempDir(), ReasoningEffort: "low"}
+	if body := readModelBody(t, adapter, "deepseek", "deepseek-flash"); body["reasoning_effort"] != "low" {
+		t.Fatalf("reasoning_effort body = %v, want low", body)
+	}
+	adapter.ReasoningEffort = ""
+	if body := readModelBody(t, adapter, "deepseek", "deepseek-flash"); len(body) != 0 {
+		t.Fatalf("unexpected body without reasoning effort: %v", body)
+	}
+	adapter.ReasoningEffort = "low"
+	if body := readModelBody(t, adapter, "chatgpt", "gpt-test"); len(body) != 0 {
+		t.Fatalf("chatgpt claim received reasoning_effort body: %v", body)
 	}
 }
 
