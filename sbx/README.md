@@ -76,6 +76,12 @@ to the host `sbx` daemon so they create **sibling** microVMs at the host level. 
 variable when the host daemon listens elsewhere. When no host daemon is reachable,
 the worker fails closed rather than degrading to an unconfined launch.
 
+This host-daemon egress policy is **required** for the Forgejo Actions Runner and
+the worker to launch sibling microVMs: without it, any attempt to start a sandbox
+from inside the dev sandbox is denied by the default-deny network policy. The
+isolation fixture (`tests/fixtures/isolation/sbx-interface.sh`) verifies the policy
+is enabled and fails when it is missing.
+
 ```bash
 # From inside the dev sandbox, launch a sibling microVM on the host:
 SBX_DAEMON=tcp://host.docker.internal:2375 \

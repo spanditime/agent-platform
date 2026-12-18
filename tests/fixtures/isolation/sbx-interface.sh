@@ -25,6 +25,15 @@ if ! sbx policy ls 2>/dev/null | grep -q "default-deny-all"; then
 fi
 echo "default-deny egress: present"
 
+# The host-daemon egress policy must be enabled: the Forgejo Actions Runner and the
+# worker rely on it to launch sibling microVMs from inside a dev sandbox. Treat its
+# absence as a hard failure (it is required, not optional).
+if ! sbx policy ls --json 2>/dev/null | grep -q "host.docker.internal"; then
+  echo "FAIL: host-daemon egress policy not enabled (required for the runner)" >&2
+  exit 1
+fi
+echo "host-daemon egress policy: enabled"
+
 sandbox_name="ap-isolation-fixture-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 cleanup() { sbx rm "$sandbox_name" --force >/dev/null 2>&1 || true; }
 trap cleanup EXIT
