@@ -487,9 +487,18 @@ func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 			issueIDs = append(issueIDs, issueID)
 		}
 	}
+	var outcome struct {
+		PermanentFailure bool   `json:"permanentFailure"`
+		Retryable        *bool  `json:"retryable"`
+		FailureKind      string `json:"failureKind"`
+		Error            string `json:"error"`
+		LastError        string `json:"lastError"`
+	}
+	_ = json.Unmarshal(in.Result, &outcome)
+	permanentFailure := outcome.PermanentFailure || (outcome.Retryable != nil && !*outcome.Retryable)
 	state := "implemented"
 	attemptState := "completed"
-	if in.ExitStatus != 0 || len(violations) > 0 {
+	if in.ExitStatus != 0 || len(violations) > 0 || permanentFailure {
 		state = "failed"
 		attemptState = "failed"
 	}
@@ -517,6 +526,13 @@ func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 			if len(violations) > 0 {
 				kind = changequeue.BlockerPolicyDenied
 				reason = "policy denied protected path or write scope change"
+			} else if permanentFailure {
+				reason = "permanent non-retryable failure"
+				if outcome.Error != "" {
+					reason = "permanent non-retryable failure: " + outcome.Error
+				} else if outcome.LastError != "" {
+					reason = "permanent non-retryable failure: " + outcome.LastError
+				}
 			}
 			if err := openQueueBlocker(r.Context(), tx, projectID, queueRevision, changequeue.Blocker{Kind: kind, ChangeID: queueChangeID, TaskID: queueTaskID, Reason: reason}); err != nil {
 				writeError(w, 500, "storage_error")
@@ -541,6 +557,13 @@ func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response := map[string]any{"jobId": jobID, "executionState": state}
+	if permanentFailure {
+		response["permanentFailure"] = true
+		response["retryable"] = false
+		if outcome.FailureKind != "" {
+			response["failureKind"] = outcome.FailureKind
+		}
+	}
 	if len(issueIDs) > 0 {
 		response["issueIds"] = issueIDs
 	}

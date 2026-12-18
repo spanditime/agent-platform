@@ -27,10 +27,13 @@ validation:
   integration: [task, validate:integration]
   architecture: [task, validate:architecture]
   specs: [task, validate:specs]
+  preCommit:
+    - [git, diff, --check]
 execution:
   profile: docker-sandbox
   supportedProfiles: [docker-sandbox]
   maxParallelAgents: 1
+  maxFixAttempts: 3
   sandbox:
     backend: docker-sandboxes
     image: example.invalid/opencode-agent:latest

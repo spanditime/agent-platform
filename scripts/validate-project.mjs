@@ -31,8 +31,14 @@ for (const [key, value] of Object.entries(manifest.governance ?? {})) exists(val
 if (manifest.knowledge?.specificationProvider !== 'openspec') fail('project.yaml: OpenSpec provider required');
 if (manifest.developmentEnvironment?.provider !== 'nix-flake') fail('project.yaml: Nix flake provider required');
 for (const [key, command] of Object.entries(manifest.validation ?? {})) {
+  if (['preCommit', 'beforeScripts', 'before_scripts'].includes(key)) {
+    const commands = Array.isArray(command) && command.length && Array.isArray(command[0]) ? command : [command];
+    if (!commands.length || commands.some(c => !Array.isArray(c) || c.length < 2 || c.some(arg => typeof arg !== 'string' || arg.length === 0))) fail(`project.yaml validation.${key}: invalid pre-commit command list`);
+    continue;
+  }
   if (!Array.isArray(command) || command[0] !== 'task' || command[1] !== `validate:${key}`) fail(`project.yaml validation.${key}: invalid command`);
 }
+if (manifest.execution?.maxFixAttempts !== undefined && (!Number.isInteger(manifest.execution.maxFixAttempts) || manifest.execution.maxFixAttempts < 0 || manifest.execution.maxFixAttempts > 100)) fail('project.yaml execution.maxFixAttempts: must be an integer between 0 and 100');
 const manifestText = fs.readFileSync('project.yaml', 'utf8');
 if (/\b(password|secret|token|credential|repositoryUrl|endpoint)\s*:/i.test(manifestText)) fail('project.yaml: installation-specific credential or endpoint key');
 

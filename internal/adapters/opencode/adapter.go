@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -26,21 +27,61 @@ type Adapter struct {
 	Home      string
 	AuthEnv   map[string]string
 	Executor  CommandFunc
-}
-type Result struct {
-	BaselineCommit    string   `json:"baselineCommit"`
-	ExecutableVersion string   `json:"executableVersion"`
-	Output            string   `json:"output"`
-	ErrorOutput       string   `json:"errorOutput"`
-	ExitStatus        int      `json:"exitStatus"`
-	Cancelled         bool     `json:"cancelled"`
-	ChangedFiles      []string `json:"changedFiles"`
-	HeadCommit        string   `json:"headCommit"`
+
+	redactionTokens []string
 }
 
-func (a *Adapter) ExecuteClaim(ctx context.Context, baseline, providerID, model, inferenceURL, inferenceToken, prompt string) (Result, error) {
+type Result struct {
+	BaselineCommit    string         `json:"baselineCommit"`
+	ExecutableVersion string         `json:"executableVersion"`
+	Output            string         `json:"output"`
+	ErrorOutput       string         `json:"errorOutput"`
+	ExitStatus        int            `json:"exitStatus"`
+	Cancelled         bool           `json:"cancelled"`
+	ChangedFiles      []string       `json:"changedFiles"`
+	HeadCommit        string         `json:"headCommit"`
+	SessionID         string         `json:"sessionId,omitempty"`
+	SessionState      string         `json:"sessionState,omitempty"`
+	SessionEvents     []SessionEvent `json:"sessionEvents,omitempty"`
+}
+
+// SessionEvent is a bounded summary of one newline-delimited OpenCode event.
+type SessionEvent struct {
+	Type      string `json:"type"`
+	SessionID string `json:"sessionId,omitempty"`
+	Message   string `json:"message,omitempty"`
+}
+
+const (
+	SessionRunning    = "running"
+	SessionCompleted  = "completed"
+	SessionCancelled  = "cancelled"
+	SessionFailed     = "failed"
+	SessionTerminated = "terminated"
+)
+
+// Session is the worker-owned handle for one OpenCode conversation. It records
+// the session identifier, bounded events and final state, and lets the worker
+// continue or resume the same conversation after a check failure or interruption.
+type Session struct {
+	adapter *Adapter
+	mu      sync.Mutex
+
+	Baseline       string
+	Model          string
+	ID             string
+	State          string
+	Events         []SessionEvent
+	originalPrompt string
+	cancel         context.CancelFunc
+}
+
+// ConfigureClaim writes the attempt-scoped provider configuration into the
+// isolated agent home and injects only the attempt inference token. The returned
+// cleanup removes the config and redaction token when the attempt ends.
+func (a *Adapter) ConfigureClaim(providerID, model, inferenceURL, inferenceToken string) (string, func(), error) {
 	if providerID == "" || model == "" || len(inferenceToken) != 64 || !strings.HasPrefix(inferenceURL, "http://127.0.0.1:") {
-		return Result{}, errors.New("incomplete or non-loopback inference claim")
+		return "", nil, errors.New("incomplete or non-loopback inference claim")
 	}
 	provider := "ap-" + strings.ToLower(strings.ReplaceAll(inferenceToken[:12], "_", "-"))
 	packageName := "@opencode/ai/providers/openai-compatible"
@@ -50,28 +91,51 @@ func (a *Adapter) ExecuteClaim(ctx context.Context, baseline, providerID, model,
 	config := map[string]any{"$schema": "https://opencode.ai/config.json", "providers": map[string]any{provider: map[string]any{"name": "Agent Platform claim", "env": []string{"AP_INFERENCE_TOKEN"}, "package": packageName, "settings": map[string]string{"baseURL": inferenceURL}, "models": map[string]any{model: map[string]any{"modelID": model, "name": model, "limit": map[string]int{"context": 32768, "output": 8192}}}}}}
 	configData, err := json.Marshal(config)
 	if err != nil {
-		return Result{}, err
+		return "", nil, err
 	}
 	configDir := filepath.Join(a.Home, "config", "opencode")
 	if err = os.MkdirAll(configDir, 0700); err != nil {
-		return Result{}, err
+		return "", nil, err
 	}
 	configPath := filepath.Join(configDir, "opencode.json")
 	if err = os.WriteFile(configPath, configData, 0600); err != nil {
-		return Result{}, err
+		return "", nil, err
 	}
-	defer os.Remove(configPath)
 	if a.AuthEnv == nil {
 		a.AuthEnv = map[string]string{}
 	}
+	previousToken, hadToken := a.AuthEnv["AP_INFERENCE_TOKEN"]
 	a.AuthEnv["AP_INFERENCE_TOKEN"] = inferenceToken
-	result, runErr := a.Execute(ctx, baseline, provider+"/"+model, prompt)
-	result.Output = strings.ReplaceAll(result.Output, inferenceToken, "[REDACTED]")
-	result.ErrorOutput = strings.ReplaceAll(result.ErrorOutput, inferenceToken, "[REDACTED]")
-	if runErr != nil {
-		runErr = errors.New(strings.ReplaceAll(runErr.Error(), inferenceToken, "[REDACTED]"))
+	a.redactionTokens = append(a.redactionTokens, inferenceToken)
+	var once sync.Once
+	cleanup := func() {
+		once.Do(func() {
+			_ = os.Remove(configPath)
+			if hadToken {
+				a.AuthEnv["AP_INFERENCE_TOKEN"] = previousToken
+			} else {
+				delete(a.AuthEnv, "AP_INFERENCE_TOKEN")
+			}
+			tokens := a.redactionTokens[:0]
+			for _, token := range a.redactionTokens {
+				if token != inferenceToken {
+					tokens = append(tokens, token)
+				}
+			}
+			a.redactionTokens = tokens
+		})
 	}
-	return result, runErr
+	return provider + "/" + model, cleanup, nil
+}
+
+func (a *Adapter) ExecuteClaim(ctx context.Context, baseline, providerID, model, inferenceURL, inferenceToken, prompt string) (Result, error) {
+	modelRef, cleanup, err := a.ConfigureClaim(providerID, model, inferenceURL, inferenceToken)
+	if err != nil {
+		return Result{}, err
+	}
+	defer cleanup()
+	_, result, err := a.StartSession(ctx, baseline, modelRef, prompt)
+	return result, err
 }
 
 func New(workspace, home string, authEnv map[string]string) (*Adapter, error) {
@@ -104,15 +168,131 @@ func (a *Adapter) Probe(ctx context.Context) (runtime.Capability, error) {
 	return runtime.ProbeOpenCode(ctx, a)
 }
 
+// Execute runs one controlled OpenCode session for a prompt.
 func (a *Adapter) Execute(ctx context.Context, baseline, model, prompt string) (Result, error) {
+	_, result, err := a.StartSession(ctx, baseline, model, prompt)
+	return result, err
+}
+
+// StartSession creates a worker-owned session, sends the initial prompt and
+// returns the session handle and captured result.
+func (a *Adapter) StartSession(ctx context.Context, baseline, model, prompt string) (*Session, Result, error) {
 	if model == "" || prompt == "" {
-		return Result{}, errors.New("model and prompt required")
+		return nil, Result{}, errors.New("model and prompt required")
 	}
+	session := &Session{adapter: a, Baseline: baseline, Model: model, originalPrompt: prompt, State: SessionRunning, Events: []SessionEvent{}}
+	result, err := session.run(ctx, prompt, "")
+	return session, result, err
+}
+
+// Continue sends a follow-up prompt in the same session, restoring the original
+// attempt context if the session identifier was never captured.
+func (s *Session) Continue(ctx context.Context, prompt string) (Result, error) {
+	return s.Resume(ctx, prompt)
+}
+
+// Resume continues the existing OpenCode session after a fix or interruption.
+func (s *Session) Resume(ctx context.Context, prompt string) (Result, error) {
+	s.mu.Lock()
+	sessionID := s.ID
+	original := s.originalPrompt
+	s.mu.Unlock()
+	if strings.TrimSpace(prompt) == "" {
+		return Result{}, errors.New("resume prompt required")
+	}
+	if sessionID == "" && original != "" {
+		prompt = original + "\n\n" + prompt
+	}
+	return s.run(ctx, prompt, sessionID)
+}
+
+// Cancel requests termination of the currently running session command.
+func (s *Session) Cancel() error {
+	s.mu.Lock()
+	cancel := s.cancel
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	return nil
+}
+
+// Terminate cancels any running command and marks an active session terminated.
+func (s *Session) Terminate() error {
+	s.mu.Lock()
+	cancel := s.cancel
+	if s.State == SessionRunning || s.State == "" {
+		s.State = SessionTerminated
+	}
+	s.cancel = nil
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	return nil
+}
+
+// Snapshot returns the current session identifier, state and event history.
+func (s *Session) Snapshot() (string, string, []SessionEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ID, s.State, append([]SessionEvent(nil), s.Events...)
+}
+
+func (s *Session) run(parent context.Context, prompt, sessionID string) (Result, error) {
+	if s.adapter == nil {
+		return Result{}, errors.New("session has no adapter")
+	}
+	ctx, cancel := context.WithCancel(parent)
+	s.mu.Lock()
+	s.cancel = cancel
+	s.State = SessionRunning
+	s.mu.Unlock()
+	defer func() {
+		cancel()
+		s.mu.Lock()
+		if s.cancel != nil {
+			s.cancel = nil
+		}
+		s.mu.Unlock()
+	}()
+	result, newEvents, err := s.adapter.execute(ctx, s.Baseline, s.Model, prompt, sessionID)
+	s.mu.Lock()
+	if s.ID == "" && result.SessionID != "" {
+		s.ID = result.SessionID
+	}
+	if result.SessionID == "" && s.ID != "" {
+		result.SessionID = s.ID
+	}
+	s.Events = append(s.Events, newEvents...)
+	result.SessionEvents = append([]SessionEvent(nil), s.Events...)
+	switch {
+	case result.Cancelled || errors.Is(err, context.Canceled):
+		result.Cancelled = true
+		s.State = SessionCancelled
+	case err != nil || result.ExitStatus != 0:
+		s.State = SessionFailed
+	default:
+		s.State = SessionCompleted
+	}
+	if result.SessionState == "" {
+		result.SessionState = s.State
+	}
+	s.mu.Unlock()
+	return result, err
+}
+
+func (a *Adapter) execute(ctx context.Context, baseline, model, prompt, sessionID string) (Result, []SessionEvent, error) {
 	capability, err := a.Probe(ctx)
 	if err != nil {
-		return Result{}, err
+		return Result{}, nil, err
 	}
-	out, stderr, exit, runErr := a.command(ctx, "opencode", "run", "--standalone", "--format", "json", "--model", model, prompt)
+	args := []string{"opencode", "run", "--standalone", "--format", "json", "--model", model}
+	if sessionID != "" {
+		args = append(args, "--session", sessionID)
+	}
+	args = append(args, prompt)
+	out, stderr, exit, runErr := a.command(ctx, args...)
 	result := Result{BaselineCommit: baseline, ExecutableVersion: capability.Version, Output: out, ErrorOutput: stderr, ExitStatus: exit, Cancelled: ctx.Err() != nil}
 	result.ChangedFiles = []string{}
 	if changed, err := exec.Command("git", "-C", a.Workspace, "status", "--porcelain=v1", "-z").Output(); err == nil {
@@ -121,10 +301,112 @@ func (a *Adapter) Execute(ctx context.Context, baseline, model, prompt string) (
 	if head, err := exec.Command("git", "-C", a.Workspace, "rev-parse", "HEAD").Output(); err == nil {
 		result.HeadCommit = strings.TrimSpace(string(head))
 	}
-	if runErr != nil && !result.Cancelled {
-		return result, fmt.Errorf("OpenCode exit %d: %w", exit, runErr)
+	events := parseSessionEvents(out)
+	for _, event := range events {
+		if event.SessionID != "" {
+			result.SessionID = event.SessionID
+			break
+		}
 	}
-	return result, ctx.Err()
+	result.SessionEvents = events
+	result.Output = a.redact(result.Output)
+	result.ErrorOutput = a.redact(result.ErrorOutput)
+	for index := range events {
+		events[index].Message = a.redact(events[index].Message)
+	}
+	for index := range result.SessionEvents {
+		result.SessionEvents[index].Message = a.redact(result.SessionEvents[index].Message)
+	}
+	if runErr != nil && !result.Cancelled {
+		return result, events, fmt.Errorf("OpenCode exit %d: %w", exit, a.redactError(runErr))
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		result.Cancelled = result.Cancelled || errors.Is(ctxErr, context.Canceled)
+		return result, events, ctxErr
+	}
+	return result, events, nil
+}
+
+func (a *Adapter) redact(value string) string {
+	for _, token := range a.redactionTokens {
+		if token != "" {
+			value = strings.ReplaceAll(value, token, "[REDACTED]")
+		}
+	}
+	for _, valueToken := range a.AuthEnv {
+		if len(valueToken) >= 16 {
+			value = strings.ReplaceAll(value, valueToken, "[REDACTED]")
+		}
+	}
+	return value
+}
+
+func (a *Adapter) redactError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return errors.New(a.redact(err.Error()))
+}
+
+func parseSessionEvents(output string) []SessionEvent {
+	events := []SessionEvent{}
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var raw map[string]any
+		if json.Unmarshal([]byte(line), &raw) != nil {
+			continue
+		}
+		event := SessionEvent{}
+		if value, ok := raw["type"].(string); ok {
+			event.Type = value
+		}
+		event.SessionID = eventSessionID(raw)
+		if event.Type == "error" {
+			event.Message = eventErrorMessage(raw)
+		}
+		if event.Type == "" && event.SessionID == "" {
+			continue
+		}
+		events = append(events, event)
+	}
+	return events
+}
+
+func eventSessionID(raw map[string]any) string {
+	for _, key := range []string{"sessionID", "sessionId", "session_id"} {
+		if value, ok := raw[key].(string); ok && value != "" {
+			return value
+		}
+	}
+	for _, nestedKey := range []string{"part", "properties"} {
+		if nested, ok := raw[nestedKey].(map[string]any); ok {
+			if value := eventSessionID(nested); value != "" {
+				return value
+			}
+		}
+	}
+	return ""
+}
+
+func eventErrorMessage(raw map[string]any) string {
+	if value, ok := raw["message"].(string); ok {
+		return value
+	}
+	if errorValue, ok := raw["error"].(map[string]any); ok {
+		if message, ok := errorValue["message"].(string); ok {
+			return message
+		}
+		if kind, ok := errorValue["type"].(string); ok {
+			return kind
+		}
+	}
+	if value, ok := raw["error"].(string); ok {
+		return value
+	}
+	return ""
 }
 
 func parsePorcelainZ(output []byte) []string {

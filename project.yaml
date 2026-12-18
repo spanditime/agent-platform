@@ -26,12 +26,17 @@ validation:
   integration: [task, validate:integration]
   architecture: [task, validate:architecture]
   specs: [task, validate:specs]
+  # Lightweight in-sandbox checks run before branch publication; the full
+  # validation targets above remain the independent CI checks.
+  preCommit:
+    - [git, diff, --check]
 execution:
   # Docker Sandboxes (sbx) is the execution backend for agent runs; the same
   # in-repo profile drives operator-local and control-plane attempts.
   profile: docker-sandbox
   supportedProfiles: [docker-sandbox]
   maxParallelAgents: 2
+  maxFixAttempts: 3
   sandbox:
     backend: docker-sandboxes
     image: docker.io/matthisk/opencode-agent:latest

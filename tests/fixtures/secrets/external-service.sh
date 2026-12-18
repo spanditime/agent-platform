@@ -29,7 +29,7 @@ baseline="$(git -C "$fixture_dir/repo" rev-parse HEAD)"
 cat >"$fixture_dir/mock.mjs" <<JS
 import http from 'node:http';
 import fs from 'node:fs';
-let calls=0, sentTool=false;
+let calls=0, stage=0;
 const root = process.argv[2];
 http.createServer(async (req, res) => {
   if (req.method !== 'POST' || req.headers.authorization !== 'Bearer fixture-secret-provider-key') {
@@ -39,11 +39,12 @@ http.createServer(async (req, res) => {
   const parsed = JSON.parse(body);
   if (parsed.model !== 'secret-coder' || parsed.stream !== true) { res.writeHead(400); res.end(); return; }
   fs.writeFileSync(root + '/request-' + (++calls) + '.json', JSON.stringify({ model: parsed.model, messages: parsed.messages }));
-  const toolCall = parsed.tools?.length && !sentTool;
-  if (toolCall) sentTool = true;
-  const delta = toolCall
-    ? { role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'write', arguments: JSON.stringify({ path: 'agent-result.txt', content: 'agent-produced\n' }) } }] }
-    : { role: 'assistant', content: 'Done.' };
+  let delta = { role: 'assistant', content: 'Done.' };
+  let toolCall = false;
+  if (parsed.tools?.length) {
+    if (stage === 0) { stage = 1; toolCall = true; delta = { role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'write', arguments: JSON.stringify({ path: 'agent-result.txt', content: 'agent-produced\n' }) } }] }; }
+    else if (stage === 1) { stage = 2; toolCall = true; delta = { role: 'assistant', tool_calls: [{ index: 0, id: 'call_2', type: 'function', function: { name: 'shell', arguments: JSON.stringify({ command: 'git add -A && git commit -qm "Agent change"' }) } }] }; }
+  }
   const chunk = (d, finish) => ({ id: 'chatcmpl-secret-' + calls, object: 'chat.completion.chunk', created: Math.floor(Date.now()/1000), model: 'secret-coder', choices: [{ index: 0, delta: d, finish_reason: finish }] });
   res.setHeader('content-type', 'text/event-stream');
   res.write('data: ' + JSON.stringify(chunk(delta, null)) + '\n\n');
