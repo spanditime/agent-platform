@@ -81,6 +81,12 @@ The NixOS worker module still passes `sandboxDaemon` as `SBX_DAEMON` for worker
 service environments, but in-sandbox manual/worker CLI use relies on the
 mounted socket and wrapper.
 
+**Security follow-up:** exposing the host `sbx` CLI, `sandboxd` socket/state and
+Docker Sandboxes auth/config to a sandbox is a temporary development
+workaround and is a security risk (the sandbox can drive the host daemon).
+As soon as Docker Sandboxes supports nested VM-in-VM sandboxing, migrate to
+that mechanism and remove the host `sbx` CLI/socket/config mounts and wrapper.
+
 The NixOS worker module sets `SBX_DAEMON` from `sandboxDaemon` and places
 `sbx` on the service PATH through `sandboxPackage`. A missing CLI, stopped
 daemon or unavailable kit refuses the attempt; there is no unconfined
@@ -92,6 +98,10 @@ fallback. The minimal NixOS deployment steps are in
 - Keeping the project-flake-pinned OpenCode 2.4.1 version alongside the
   in-sandbox kit OpenCode 2.6.4; version mismatch is currently treated as
   non-blocking while the kit/CLI and sandbox deployment path are stabilized.
+- **Migrate as soon as available:** replace host `sbx` CLI/socket/auth mounts
+  with Docker Sandboxes VM-in-VM/nested virtualization support when sbx adds
+  it; exposing the host daemon to a sandbox is only a temporary workaround and
+  is a security issue.
 - Whether egress allowlist entries can additionally be expressed as CIDR or
   labels beyond the hostname-scoped form verified here.
 - Whether host-wide policy broadening can be fully narrowed per sandbox; the

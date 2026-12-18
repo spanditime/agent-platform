@@ -88,6 +88,8 @@ Create resolves the project sandbox profile from `project.yaml` when `yq` is ava
 
 `./sbx/setup-sbx.sh` mounts the host `sbx` CLI binary at `/usr/local/libexec/sbx`, the host `sandboxd` state socket directory at `/home/agent/.local/state/sandboxes/sandboxes`, and the host Docker Sandboxes auth/config paths into the development sandbox. The `opencode-deepseek` mixin installs a small `/usr/local/bin/sbx` wrapper that reuses those mounts and invokes the CLI as root (the socket peer identity exposed through the sandbox mount is UID 0; passwordless `sudo` is available to the sandbox agent user). This makes `sbx exec -it <dev-sandbox> sbx ...` work and lets the in-sandbox CLI create sibling microVMs instead of attempting nested sandboxes. Recreate an existing pre-change sandbox once (`sbx rm <name> -f && ./sbx/setup-sbx.sh`) so the mounts and updated kit are present.
 
+**Security follow-up:** giving a sandbox access to the host `sbx` binary/socket and Docker Sandboxes auth/config is a temporary development workaround and is a security risk because the sandbox can control the host daemon. As soon as Docker Sandboxes supports running a VM inside a sandbox (`sbx` nested virtualization/VM-in-VM), migrate to that mechanism instead of exposing the host `sbx` CLI/socket to sandboxes, and remove these mounts and wrapper.
+
 ## Launching sibling microVMs (host daemon forwarding)
 
 Docker Sandboxes do not nest, so a worker running inside this dev sandbox cannot
