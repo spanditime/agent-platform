@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -122,7 +123,7 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 	var jobID, taskID, projectID, baseline, repositoryURL string
 	var definition json.RawMessage
 	var revision int64
-	err = tx.QueryRow(r.Context(), `SELECT j.id,j.task_id,j.task_revision,t.project_id,t.source_commit,p.repository_url,t.definition FROM jobs j JOIN task_definitions t ON t.id=j.task_id AND t.revision=j.task_revision JOIN projects p ON p.id=t.project_id WHERE j.execution_state='ready' AND NOT EXISTS (SELECT 1 FROM leases l WHERE l.job_id=j.id) AND NOT EXISTS (SELECT 1 FROM issues i WHERE i.job_id=j.id AND i.status='open') ORDER BY j.created_at,j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1`).Scan(&jobID, &taskID, &revision, &projectID, &baseline, &repositoryURL, &definition)
+	err = tx.QueryRow(r.Context(), `SELECT j.id,j.task_id,j.task_revision,t.project_id,t.source_commit,p.repository_url,t.definition FROM jobs j JOIN task_definitions t ON t.id=j.task_id AND t.revision=j.task_revision JOIN projects p ON p.id=t.project_id WHERE j.execution_state='ready' AND (j.retry_not_before IS NULL OR j.retry_not_before<=now()) AND NOT EXISTS (SELECT 1 FROM leases l WHERE l.job_id=j.id) AND NOT EXISTS (SELECT 1 FROM issues i WHERE i.job_id=j.id AND i.status='open') ORDER BY j.created_at,j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1`).Scan(&jobID, &taskID, &revision, &projectID, &baseline, &repositoryURL, &definition)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := tx.Commit(r.Context()); err != nil {
 			writeError(w, 500, "storage_error")
@@ -338,6 +339,10 @@ func (a *api) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	deadline := time.Now().UTC().Add(leaseDuration)
+	if _, err = tx.Exec(r.Context(), `UPDATE jobs SET attempt_count=attempt_count+1,retry_not_before=NULL,updated_at=now() WHERE id=$1`, jobID); err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
 	_, err = tx.Exec(r.Context(), `INSERT INTO attempts(id,job_id,worker_id,fencing_token,state,baseline_commit,policy_revision,config_revision,model_id,model_slug,model_revision,mapping_revision,connection_revision,inference_token_hash,provider_id,git_token_hash,role_id,role_revision,capability_revision,project_policy_revision,role_snapshot,protected_path_authorizations) VALUES($1,$2,$3,$4,'running',$5,'bootstrap-v1','bootstrap-v1',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`, attemptID, jobID, workerID, token, baseline, modelID, modelName, modelRevision, mappingRevision, connectionRevision, inferenceHash, providerID, gitHash, roleID, roleRevision, capabilityRevision, policyRevision, snapshotJSON, authorizationJSON)
 	if err != nil {
 		writeError(w, 500, "storage_error")
@@ -496,11 +501,48 @@ func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(in.Result, &outcome)
 	permanentFailure := outcome.PermanentFailure || (outcome.Retryable != nil && !*outcome.Retryable)
+	transient := !permanentFailure && len(violations) == 0 && in.ExitStatus != 0 && outcome.Retryable != nil && *outcome.Retryable
 	state := "implemented"
 	attemptState := "completed"
-	if in.ExitStatus != 0 || len(violations) > 0 || permanentFailure {
+	if in.ExitStatus != 0 || len(violations) > 0 || permanentFailure || transient {
 		state = "failed"
 		attemptState = "failed"
+	}
+	var attemptCount int
+	if err = tx.QueryRow(r.Context(), `SELECT attempt_count FROM jobs WHERE id=$1`, jobID).Scan(&attemptCount); err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	policy, err := loadSchedulingPolicy(r.Context(), tx, projectID)
+	if err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
+	retryScheduled := false
+	retryExhausted := false
+	retryBackoff := 0
+	var retryAfter time.Time
+	if transient {
+		if attemptCount <= policy.MaxRetries {
+			retryScheduled = true
+			backoff := policy.RetryBackoffSeconds
+			for i := 1; i < attemptCount; i++ {
+				if backoff >= 1800 {
+					backoff = 3600
+					break
+				}
+				backoff *= 2
+			}
+			if backoff > 3600 {
+				backoff = 3600
+			}
+			retryBackoff = backoff
+			retryAfter = time.Now().UTC().Add(time.Duration(backoff) * time.Second)
+		} else {
+			retryExhausted = true
+			permanentFailure = true
+			outcome.PermanentFailure = true
+		}
 	}
 	_, err = tx.Exec(r.Context(), `UPDATE attempts SET state=$2,result=$3,finished_at=now() WHERE id=$1`, r.PathValue("id"), attemptState, in.Result)
 	if err != nil {
@@ -512,20 +554,40 @@ func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	_, err = tx.Exec(r.Context(), `UPDATE jobs SET execution_state=$2,integration_state=CASE WHEN $2='failed' THEN 'blocked' ELSE integration_state END,updated_at=now() WHERE id=$1`, jobID, state)
+	jobState := state
+	jobIntegrationBlocked := state == "failed"
+	if retryScheduled {
+		jobState = "ready"
+		jobIntegrationBlocked = false
+	}
+	_, err = tx.Exec(r.Context(), `UPDATE jobs SET execution_state=$2,integration_state=CASE WHEN $3 THEN 'blocked' ELSE integration_state END,retry_not_before=CASE WHEN $4 THEN now() + make_interval(secs => $5) ELSE NULL END,updated_at=now() WHERE id=$1`, jobID, jobState, jobIntegrationBlocked, retryScheduled, retryBackoff)
 	if err != nil {
 		writeError(w, 500, "storage_error")
 		return
 	}
 	var queueID, queueChangeID, queueTaskID, queueRevision string
 	err = tx.QueryRow(r.Context(), `SELECT id,change_id,task_id,source_revision FROM delivery_queue WHERE job_id=$1 FOR UPDATE`, jobID).Scan(&queueID, &queueChangeID, &queueTaskID, &queueRevision)
+	var recordedBlocker *changequeue.Blocker
 	if err == nil {
-		if state == "failed" {
+		if retryScheduled {
+			if _, err := tx.Exec(r.Context(), `UPDATE delivery_queue SET state='queued',reason='retry scheduled after transient failure',updated_at=now() WHERE id=$1`, queueID); err != nil {
+				writeError(w, 500, "storage_error")
+				return
+			}
+		} else if state == "failed" {
 			kind := changequeue.BlockerValidationFailed
 			reason := "attempt validation failed"
 			if len(violations) > 0 {
 				kind = changequeue.BlockerPolicyDenied
 				reason = "policy denied protected path or write scope change"
+			} else if retryExhausted {
+				kind = "permanent-failure"
+				reason = fmt.Sprintf("retry limit reached after %d attempts", attemptCount)
+				if outcome.LastError != "" {
+					reason += ": " + outcome.LastError
+				} else if outcome.Error != "" {
+					reason += ": " + outcome.Error
+				}
 			} else if permanentFailure {
 				reason = "permanent non-retryable failure"
 				if outcome.Error != "" {
@@ -534,10 +596,12 @@ func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 					reason = "permanent non-retryable failure: " + outcome.LastError
 				}
 			}
-			if err := openQueueBlocker(r.Context(), tx, projectID, queueRevision, changequeue.Blocker{Kind: kind, ChangeID: queueChangeID, TaskID: queueTaskID, Reason: reason}); err != nil {
+			blocker := changequeue.Blocker{Kind: kind, ChangeID: queueChangeID, TaskID: queueTaskID, Reason: reason}
+			if err := openQueueBlocker(r.Context(), tx, projectID, queueRevision, blocker); err != nil {
 				writeError(w, 500, "storage_error")
 				return
 			}
+			recordedBlocker = &blocker
 			if _, err := tx.Exec(r.Context(), `UPDATE delivery_queue SET state='stopped',reason=$2,updated_at=now() WHERE id=$1`, queueID, kind+": "+reason); err != nil {
 				writeError(w, 500, "storage_error")
 				return
@@ -556,13 +620,27 @@ func (a *api) complete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "storage_error")
 		return
 	}
-	response := map[string]any{"jobId": jobID, "executionState": state}
+	responseState := state
+	if retryScheduled {
+		responseState = "ready"
+	}
+	response := map[string]any{"jobId": jobID, "executionState": responseState}
+	if retryScheduled {
+		response["retryScheduled"] = true
+		response["retryAfter"] = retryAfter
+		response["attemptCount"] = attemptCount
+		a.emitFeedback(r.Context(), "attempt.retry", map[string]any{"projectId": projectID, "jobId": jobID, "attemptId": r.PathValue("id"), "attemptCount": attemptCount, "retryAfter": retryAfter})
+	}
 	if permanentFailure {
 		response["permanentFailure"] = true
 		response["retryable"] = false
 		if outcome.FailureKind != "" {
 			response["failureKind"] = outcome.FailureKind
 		}
+	}
+	if recordedBlocker != nil {
+		response["blockerId"] = blockerID(projectID, recordedBlocker.Key())
+		a.emitFeedback(r.Context(), "blocker.created", map[string]any{"projectId": projectID, "changeId": recordedBlocker.ChangeID, "taskId": recordedBlocker.TaskID, "kind": recordedBlocker.Kind, "reason": recordedBlocker.Reason})
 	}
 	if len(issueIDs) > 0 {
 		response["issueIds"] = issueIDs

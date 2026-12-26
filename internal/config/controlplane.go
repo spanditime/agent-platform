@@ -41,6 +41,7 @@ type ControlPlane struct {
 	VaultTokenFile       string
 	VaultMount           string
 	VaultPathPrefix      string
+	N8NWebhookURL        string
 }
 
 func LoadControlPlane() (ControlPlane, error) {
@@ -69,6 +70,7 @@ func LoadControlPlane() (ControlPlane, error) {
 		VaultTokenFile:       os.Getenv("AP_VAULT_TOKEN_FILE"),
 		VaultMount:           os.Getenv("AP_VAULT_MOUNT"),
 		VaultPathPrefix:      os.Getenv("AP_VAULT_PATH_PREFIX"),
+		N8NWebhookURL:        os.Getenv("AP_N8N_WEBHOOK_URL"),
 	}
 	if secretFile := config.VaultTokenFile; secretFile != "" {
 		info, err := os.Lstat(secretFile)
@@ -188,6 +190,12 @@ func (c ControlPlane) Validate() error {
 		endpoint, err := url.Parse(c.ChatGPTInferenceURL)
 		if err != nil || endpoint.Scheme != "http" || endpoint.Hostname() != "127.0.0.1" || endpoint.Path != "/v1/responses" {
 			return errors.New("AP_CHATGPT_INFERENCE_URL: expected loopback fixture Responses URL")
+		}
+	}
+	if c.N8NWebhookURL != "" {
+		endpoint, err := url.Parse(c.N8NWebhookURL)
+		if err != nil || endpoint.Hostname() == "" || endpoint.User != nil || (endpoint.Scheme != "https" && !(endpoint.Scheme == "http" && (endpoint.Hostname() == "127.0.0.1" || endpoint.Hostname() == "localhost"))) {
+			return errors.New("AP_N8N_WEBHOOK_URL: expected https URL or loopback http URL without userinfo")
 		}
 	}
 	parsed, err := url.Parse(c.DatabaseURL)

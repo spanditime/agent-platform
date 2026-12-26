@@ -177,7 +177,18 @@ func (a *api) recordReconcile(ctx context.Context, obs jobObservation) error {
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	switch {
+	case obs.State == "merged":
+		a.emitFeedback(ctx, "job.merged", map[string]any{"projectId": obs.ProjectID, "jobId": obs.JobID, "changeId": obs.QueueChangeID, "taskId": obs.QueueTaskID, "pullRequestNumber": obs.Number})
+	case obs.State == "awaiting_approval":
+		a.emitFeedback(ctx, "approval.requested", map[string]any{"projectId": obs.ProjectID, "jobId": obs.JobID, "changeId": obs.QueueChangeID, "taskId": obs.QueueTaskID, "pullRequestNumber": obs.Number})
+	case obs.State == "rejected":
+		a.emitFeedback(ctx, "blocker.created", map[string]any{"projectId": obs.ProjectID, "jobId": obs.JobID, "changeId": obs.QueueChangeID, "taskId": obs.QueueTaskID, "kind": changequeue.BlockerReviewChanges, "reason": "approval invalidated or pull rejected"})
+	}
+	return nil
 }
 
 func (a *api) continueAfterMerge(ctx context.Context, projectID string) (map[string]any, error) {

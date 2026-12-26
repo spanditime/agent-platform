@@ -420,6 +420,23 @@ func (a *api) scanRevision(ctx context.Context, src queueSource, projectID, repo
 			deliveredChanges[item.change.ID] = true
 		}
 	}
+	changesForGraph := make([]changequeue.Change, len(parsedChanges))
+	for i := range parsedChanges {
+		changesForGraph[i] = parsedChanges[i].change
+	}
+	knownChanges := map[string]bool{}
+	for id := range deliveredChanges {
+		knownChanges[id] = true
+	}
+	for _, blocker := range changequeue.ValidateDependencyGraph(changesForGraph, knownChanges) {
+		for i := range parsedChanges {
+			if parsedChanges[i].change.ID == blocker.ChangeID {
+				parsedChanges[i].blockers = append(parsedChanges[i].blockers, blocker)
+				break
+			}
+		}
+		observed[blocker.Key()] = blocker
+	}
 	deliveredFor := func(changeID string, taskID string) bool {
 		return deliveredChanges[changeID] || deliveredTasks[changeID+":"+taskID]
 	}
@@ -682,6 +699,21 @@ func (a *api) scanRevision(ctx context.Context, src queueSource, projectID, repo
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return summary, err
+	}
+	eachBlockers, queryErr := a.db.Query(ctx, `SELECT change_id,task_id,kind,reason FROM project_blockers WHERE project_id=$1 AND status='open' AND source_revision=$2 ORDER BY kind,change_id,task_id,reason`, projectID, revision)
+	if queryErr == nil {
+		type feedbackBlocker struct{ changeID, taskID, kind, reason string }
+		items := []feedbackBlocker{}
+		for eachBlockers.Next() {
+			var item feedbackBlocker
+			if eachBlockers.Scan(&item.changeID, &item.taskID, &item.kind, &item.reason) == nil {
+				items = append(items, item)
+			}
+		}
+		eachBlockers.Close()
+		for _, item := range items {
+			a.emitFeedback(ctx, "blocker.created", map[string]any{"projectId": projectID, "sourceRevision": revision, "changeId": item.changeID, "taskId": item.taskID, "kind": item.kind, "reason": item.reason})
+		}
 	}
 	return summary, nil
 }
@@ -1221,6 +1253,15 @@ func (a *api) dispatchProject(ctx context.Context, projectID string) (dispatchRe
 		result.Reason = "latest scan failed"
 		return result, nil
 	}
+	quotaRemaining, quotaLimitReason, quotaErr := a.quotaCapacity(ctx, tx, projectID)
+	if quotaErr != nil {
+		return result, quotaErr
+	}
+	if quotaRemaining <= 0 {
+		result.Stopped = true
+		result.Reason = "quota exhausted: " + quotaLimitReason
+		return result, nil
+	}
 	var hardStop string
 	err = tx.QueryRow(ctx, `SELECT state||': '||CASE WHEN reason<>'' THEN reason ELSE state END FROM delivery_queue WHERE project_id=$1 AND source_revision=$2 AND state IN ('stopped','failed','awaiting_review','awaiting_approval','approved') ORDER BY priority LIMIT 1`, projectID, revision).Scan(&hardStop)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -1306,8 +1347,18 @@ func (a *api) dispatchProject(ctx context.Context, projectID string) (dispatchRe
 		return result, err
 	}
 	firstReason := ""
+	createLimit := maxParallel - activeCount
+	quotaBound := false
+	if quotaRemaining < createLimit {
+		createLimit = quotaRemaining
+		quotaBound = true
+	}
+	stoppedByQuota := false
 	for _, item := range pending {
-		if len(result.Created) >= maxParallel-activeCount {
+		if len(result.Created) >= createLimit {
+			if quotaBound {
+				stoppedByQuota = true
+			}
 			break
 		}
 		if item.state != "waiting" {
@@ -1397,8 +1448,20 @@ func (a *api) dispatchProject(ctx context.Context, projectID string) (dispatchRe
 		activeByChange[item.changeID] = true
 		activeConflicts = append(activeConflicts, activeItem{changeID: item.changeID, taskID: item.taskID, conflictKeys: item.conflictKeys})
 	}
+	if stoppedByQuota {
+		result.Stopped = true
+		result.Reason = "quota limit reached: " + quotaLimitReason
+	}
+	if len(result.Created) > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO project_dispatch_state(project_id,last_dispatched_at) VALUES($1,now()) ON CONFLICT(project_id) DO UPDATE SET last_dispatched_at=now()`, projectID); err != nil {
+			return result, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return result, err
+	}
+	for _, created := range result.Created {
+		a.emitFeedback(ctx, "task.dispatched", map[string]any{"projectId": projectID, "sourceRevision": result.SourceRevision, "changeId": created.ChangeID, "taskId": created.TaskID, "jobId": created.JobID})
 	}
 	if len(result.Created) == 0 && !result.Stopped {
 		result.Reason = firstReason

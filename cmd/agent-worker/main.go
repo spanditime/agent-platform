@@ -708,6 +708,11 @@ func executeClaimWithRuntime(ctx context.Context, c client, job claim, runtime i
 		annotations["retryable"] = false
 		annotations["failureKind"] = attemptState.FailureCode
 		annotations["lastError"] = attemptState.LastError
+	} else if exit != 0 && !captured.Cancelled && runCtx.Err() == nil {
+		// Non-permanent failures (isolation/infrastructure errors) are marked
+		// retryable so the control plane retries transient causes with bounded
+		// backoff and escalates when the retry limit is reached.
+		annotations["retryable"] = true
 	}
 	if len(attemptState.DirtyFiles) > 0 {
 		annotations["dirtyFiles"] = attemptState.DirtyFiles
