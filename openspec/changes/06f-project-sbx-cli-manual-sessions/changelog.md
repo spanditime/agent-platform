@@ -20,9 +20,13 @@ Validation actually run on 2026-12-26:
 - `bash scripts/test-postgres.sh` — passed all `TestPostgres*` tests; Postgres coverage gate passed (68.66% ≥ 68.33% baseline).
 - `task validate:fast` — passed.
 
+Additional polish added 2026-12-26:
+
+- Added admin console "Manual development" controls for credential create/list/rotate/revoke and connection selection (mode + separate provider/model), with one-time token display and no long-lived secret display; covered by console assertions in the Postgres integration test.
+- Added a manual Git broker route `/v1/manual-git/{session}/{path...}` authenticated by a session-scoped short-lived Git grant, permitting pushes only to the session feature branch `manual/<session>` and using the server-held Forgejo credential (or the encrypted separate manual credential).
+- Added a first-in-use operator runbook at `docs/knowledge/first-in-use-operator-runbook.md`.
+
 Material limitations / remaining:
 
-- Admin console UI controls for credentials/connection selection (task 1.2) are not implemented; API/enforcement are.
-- Separate manual connection Forgejo secret is stored encrypted but a separate manual Git broker path is not wired; manual Git grants currently expose only a feature-branch name and no stable-branch merge authority.
 - Agent-driven validation inside the deployed `06e` sandbox-in-sandbox environment (tasks 4.1–4.3), profile/confinement evidence and docs updates remain pending.
 - Human Git review, independent validation, spec sync into `openspec/specs/` and archival remain required before considering `06f` delivered.

@@ -168,7 +168,11 @@ async function refresh(clearMessage = true) {
 
   try {
     const workers = await api('/v1/workers');
-    textList($('worker-list'), workers, w => `${w.id}: ${w.state} (${w.capabilities ? JSON.stringify(w.capabilities) : 'no capabilities'}${w.lastSeenAt ? ', last seen ' + w.lastSeenAt : ''})`);
+    textList($('worker-list'), workers, w => `${w.id}: ${w.state} (${w.capabilities ? JSON.stringify(w.capabilities) : 'no capabilities'}${w.lastSeenAt ? ', last seen ' + w.lastSeenAt : ''})${w.sandboxLoginRequired ? ' — SANDBOX LOGIN REQUIRED: ' + (w.sandboxLoginMessage || 'sbx login') : ''}`);
+    const requiring = workers.filter(w => w.sandboxLoginRequired);
+    $('sandbox-login-panel').textContent = requiring.length
+      ? `Sandbox login required for: ${requiring.map(w => `${w.id}${w.sandboxLoginMessage ? ' (' + w.sandboxLoginMessage + ')' : ''}`).join('; ')}`
+      : 'No worker requires sandbox login.';
   } catch (error) { $('worker-list').textContent = error.message; }
 
   const queueProject = $('queue-project').value.trim();
@@ -432,6 +436,94 @@ $('dispatch-queue').addEventListener('click', () => action(async () => {
   const data = await api(`/v1/projects/${encodeURIComponent($('queue-project').value.trim())}/queue/dispatch`, 'POST', {});
   renderQueueBoard(data.queue);
 }, 'Eligible work evaluated.'));
+function manualProject() {
+  return encodeURIComponent($('manual-project').value.trim());
+}
+function showManualCredentialOnce(data) {
+  $('manual-credential-once').textContent = JSON.stringify({ id: data.id, projectId: data.projectId, state: data.state, token: data.token }, null, 2);
+  show('manual-credential-once', true);
+}
+$('create-manual-credential').addEventListener('click', () => action(async () => {
+  const data = await api(`/v1/projects/${manualProject()}/manual-credentials`, 'POST', { name: $('manual-name').value.trim() });
+  $('manual-name').value = '';
+  $('manual-credential-id').value = data.id;
+  showManualCredentialOnce(data);
+}, 'Manual credential created; copy the token once into a private credential file.'));
+$('load-manual-credentials').addEventListener('click', async () => {
+  setMessage('');
+  try {
+    const items = await api(`/v1/projects/${manualProject()}/manual-credentials`);
+    textList($('manual-credential-list'), items, c => `${c.id} ${c.name || '(unnamed)'} [${c.state}] created ${c.createdAt}`);
+  } catch (error) { $('manual-credential-list').textContent = error.message; }
+});
+$('rotate-manual-credential').addEventListener('click', () => action(async () => {
+  const data = await api(`/v1/manual-credentials/${encodeURIComponent($('manual-credential-id').value.trim())}/rotate`, 'POST', {});
+  showManualCredentialOnce(data);
+}, 'Manual credential rotated; the old token is rejected immediately.'));
+$('revoke-manual-credential').addEventListener('click', () => action(async () => {
+  await api(`/v1/manual-credentials/${encodeURIComponent($('manual-credential-id').value.trim())}/revoke`, 'POST', {});
+  $('manual-credential-id').value = '';
+  show('manual-credential-once', false);
+}, 'Manual credential revoked.'));
+$('save-manual-connection').addEventListener('click', () => action(async () => {
+  const payload = { connectionMode: $('manual-connection-mode').value };
+  if (payload.connectionMode === 'separate') {
+    payload.providerId = $('manual-provider').value.trim();
+    payload.modelId = $('manual-model').value.trim();
+  }
+  const data = await api(`/v1/projects/${manualProject()}/manual-connection`, 'PUT', payload);
+  $('manual-connection').textContent = JSON.stringify(data, null, 2);
+}, 'Manual connection selection saved.'));
+$('load-manual-connection').addEventListener('click', async () => {
+  setMessage('');
+  try {
+    $('manual-connection').textContent = JSON.stringify(await api(`/v1/projects/${manualProject()}/manual-connection`), null, 2);
+  } catch (error) { $('manual-connection').textContent = error.message; }
+});
+let sandboxLoginPoll = null;
+function renderSandboxLogin(data) {
+  const output = $('sandbox-login-output');
+  if (!data || !data.login) {
+    const state = data && data.sandboxLoginRequired ? `Worker requires sandbox login: ${data.sandboxLoginMessage || 'sbx login'}` : 'No active sandbox login request.';
+    output.textContent = state;
+    return;
+  }
+  const login = data.login;
+  const lines = [`Status: ${login.status}`];
+  if (login.userCode) lines.push(`One-time code: ${login.userCode}`);
+  if (login.loginUrl) lines.push(`Sign-in URL: ${login.loginUrl}`);
+  if (login.message) lines.push(`Message: ${login.message}`);
+  if (data.sandboxLoginRequired) lines.push(`Worker still requires sandbox login: ${data.sandboxLoginMessage || ''}`);
+  output.textContent = lines.join('\n');
+}
+async function pollSandboxLogin(workerId) {
+  try {
+    const data = await api(`/v1/workers/${encodeURIComponent(workerId)}/sandbox-login`);
+    renderSandboxLogin(data);
+    const status = data.login && data.login.status;
+    if (status === 'requested' || status === 'starting' || status === 'awaiting') {
+      sandboxLoginPoll = setTimeout(() => pollSandboxLogin(workerId), 2000);
+    } else if (status) {
+      await refresh(false);
+    }
+  } catch (error) { $('sandbox-login-output').textContent = error.message; }
+}
+$('start-sandbox-login').addEventListener('click', () => action(async () => {
+  const workerId = $('worker-id').value.trim();
+  if (!workerId) throw new Error('worker UUID required');
+  if (sandboxLoginPoll) { clearTimeout(sandboxLoginPoll); sandboxLoginPoll = null; }
+  const data = await api(`/v1/workers/${encodeURIComponent(workerId)}/sandbox-login`, 'POST', {});
+  renderSandboxLogin({ login: data.login, sandboxLoginRequired: true });
+  pollSandboxLogin(workerId);
+}, 'Sandbox login started; complete the Docker sign-in in your browser.'));
+$('check-sandbox-login').addEventListener('click', async () => {
+  setMessage('');
+  const workerId = $('worker-id').value.trim();
+  if (!workerId) { $('sandbox-login-output').textContent = 'worker UUID required'; return; }
+  try {
+    renderSandboxLogin(await api(`/v1/workers/${encodeURIComponent(workerId)}/sandbox-login`));
+  } catch (error) { $('sandbox-login-output').textContent = error.message; }
+});
 $('resolve-blocker').addEventListener('click', () => action(async () => {
   await api(`/v1/projects/${encodeURIComponent($('queue-project').value.trim())}/blockers/${encodeURIComponent($('blocker-id').value.trim())}/resolve`, 'POST', {
     resolution: $('blocker-resolution').value.trim(),

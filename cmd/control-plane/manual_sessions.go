@@ -197,6 +197,29 @@ func (a *api) sealManualSecret(projectID, value string) ([]byte, error) {
 	return gcm.Seal(nonce, nonce, []byte(value), []byte("agent-platform-manual-connection:"+projectID)), nil
 }
 
+func (a *api) openManualSecret(projectID string, sealed []byte) (string, error) {
+	key, err := a.credentialKey()
+	if err != nil {
+		return "", err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	if len(sealed) < gcm.NonceSize() {
+		return "", errors.New("invalid manual connection secret")
+	}
+	plain, err := gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], []byte("agent-platform-manual-connection:"+projectID))
+	if err != nil {
+		return "", err
+	}
+	return string(plain), nil
+}
+
 func (a *api) getManualConnection(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("id")
 	var exists bool
@@ -235,9 +258,9 @@ func (a *api) putManualConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		ConnectionMode   string `json:"connectionMode"`
-		ProviderID       string `json:"providerId"`
-		ModelID          string `json:"modelId"`
+		ConnectionMode       string `json:"connectionMode"`
+		ProviderID           string `json:"providerId"`
+		ModelID              string `json:"modelId"`
 		ForgejoAuthorization string `json:"forgejoAuthorization"`
 	}
 	if readJSON(w, r, &in) != nil || (in.ConnectionMode != "reuse" && in.ConnectionMode != "separate") {
@@ -372,16 +395,21 @@ func scanManualSession(row pgx.Row) (manualSessionRow, error) {
 
 const manualSessionColumns = `id,project_id,credential_id,operator,source_revision,role_id,workload_kind,provider_id,model_id,model_slug,profile_revision,sandbox_id,state,title,grant_revision,cleanup_status,created_at,updated_at,terminated_at`
 
-func (a *api) manualGrants(sessionID, token string, expiresAt time.Time) map[string]any {
+func (a *api) manualGrants(sessionID, inferenceToken, gitToken, repoPath string, expiresAt time.Time) map[string]any {
 	listen := a.cfg.ListenAddr
 	if listen == "" {
 		listen = "127.0.0.1:8080"
 	}
+	if repoPath != "" && !strings.HasPrefix(repoPath, "/") {
+		repoPath = "/" + repoPath
+	}
 	return map[string]any{
-		"inferenceToken": token,
+		"inferenceToken": inferenceToken,
 		"inferenceURL":   "http://" + listen + "/v1/manual-inference/" + sessionID + "/chat/completions",
-		"expiresAt":      expiresAt,
+		"gitToken":       gitToken,
+		"gitURL":         "http://" + listen + "/v1/manual-git/" + sessionID + repoPath,
 		"gitBranch":      "manual/" + sessionID,
+		"expiresAt":      expiresAt,
 		"grantRevision":  "manual-v1",
 	}
 }
@@ -436,8 +464,18 @@ func (a *api) createManualSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "token_error")
 		return
 	}
+	gitToken, gitHash, err := workerToken()
+	if err != nil {
+		writeError(w, 500, "token_error")
+		return
+	}
+	var repositoryURL string
+	if err := a.db.QueryRow(r.Context(), `SELECT repository_url FROM projects WHERE id=$1`, projectID).Scan(&repositoryURL); err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	if _, err := a.db.Exec(r.Context(), `INSERT INTO manual_sessions(id,project_id,credential_id,operator,source_revision,role_id,workload_kind,provider_id,model_id,model_slug,profile_revision,state,title,inference_token_hash,inference_token_expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'created',$12,$13,$14)`, id, projectID, principal.CredentialID, principal.Operator, in.Revision, roleID, workloadKind, providerID, modelID, modelSlug, profile.Revision, strings.TrimSpace(in.Title), hash, expiresAt); err != nil {
+	if _, err := a.db.Exec(r.Context(), `INSERT INTO manual_sessions(id,project_id,credential_id,operator,source_revision,role_id,workload_kind,provider_id,model_id,model_slug,profile_revision,state,title,inference_token_hash,git_token_hash,inference_token_expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'created',$12,$13,$14,$15)`, id, projectID, principal.CredentialID, principal.Operator, in.Revision, roleID, workloadKind, providerID, modelID, modelSlug, profile.Revision, strings.TrimSpace(in.Title), hash, gitHash, expiresAt); err != nil {
 		writeError(w, 500, "storage_error")
 		return
 	}
@@ -448,7 +486,7 @@ func (a *api) createManualSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 201, map[string]any{"session": session.view(), "profile": profile, "grants": a.manualGrants(id, token, expiresAt)})
+	writeJSON(w, 201, map[string]any{"session": session.view(), "profile": profile, "grants": a.manualGrants(id, token, gitToken, repositoryPath(repositoryURL), expiresAt)})
 }
 
 func (a *api) listManualSessions(w http.ResponseWriter, r *http.Request) {
@@ -552,12 +590,22 @@ func (a *api) resumeManualSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "token_error")
 		return
 	}
+	gitToken, gitHash, err := workerToken()
+	if err != nil {
+		writeError(w, 500, "token_error")
+		return
+	}
+	var repositoryURL string
+	if err := a.db.QueryRow(r.Context(), `SELECT repository_url FROM projects WHERE id=$1`, session.ProjectID).Scan(&repositoryURL); err != nil {
+		writeError(w, 500, "storage_error")
+		return
+	}
 	expiresAt := time.Now().UTC().Add(time.Hour)
 	sandboxID := session.SandboxID
 	if in.SandboxID != "" {
 		sandboxID = in.SandboxID
 	}
-	if _, err := a.db.Exec(r.Context(), `UPDATE manual_sessions SET state='resumed',sandbox_id=$2,inference_token_hash=$3,inference_token_expires_at=$4,updated_at=now() WHERE id=$1`, session.ID, sandboxID, hash, expiresAt); err != nil {
+	if _, err := a.db.Exec(r.Context(), `UPDATE manual_sessions SET state='resumed',sandbox_id=$2,inference_token_hash=$3,git_token_hash=$4,inference_token_expires_at=$5,updated_at=now() WHERE id=$1`, session.ID, sandboxID, hash, gitHash, expiresAt); err != nil {
 		writeError(w, 500, "storage_error")
 		return
 	}
@@ -572,7 +620,7 @@ func (a *api) resumeManualSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{"session": updated.view(), "grants": a.manualGrants(session.ID, token, expiresAt)})
+	writeJSON(w, 200, map[string]any{"session": updated.view(), "grants": a.manualGrants(session.ID, token, gitToken, repositoryPath(repositoryURL), expiresAt)})
 }
 
 func (a *api) stopManualSession(w http.ResponseWriter, r *http.Request) {
@@ -588,7 +636,7 @@ func (a *api) stopManualSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_manual_session")
 		return
 	}
-	if _, err := a.db.Exec(r.Context(), `UPDATE manual_sessions SET state='terminated',terminated_at=coalesce(terminated_at,now()),cleanup_status=$2,inference_token_hash=NULL,updated_at=now() WHERE id=$1`, session.ID, strings.TrimSpace(in.CleanupStatus)); err != nil {
+	if _, err := a.db.Exec(r.Context(), `UPDATE manual_sessions SET state='terminated',terminated_at=coalesce(terminated_at,now()),cleanup_status=$2,inference_token_hash=NULL,git_token_hash=NULL,updated_at=now() WHERE id=$1`, session.ID, strings.TrimSpace(in.CleanupStatus)); err != nil {
 		writeError(w, 500, "storage_error")
 		return
 	}

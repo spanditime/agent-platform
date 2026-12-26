@@ -1,10 +1,14 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 type setupStep struct {
@@ -76,7 +80,8 @@ func (a *api) buildSetupStatus(r *http.Request) ([]rawSetupStep, error) {
 		{id: "project", title: "Registered project", prerequisites: []string{"model"}},
 		{id: "mapping", title: "Project workload mapping", prerequisites: []string{"project", "model"}},
 		{id: "worker", title: "Active worker", prerequisites: []string{"mapping"}},
-		{id: "forgejo", title: "Forgejo publication", prerequisites: []string{"worker"}},
+		{id: "sandbox-login", title: "Worker sandbox login", prerequisites: []string{"worker"}},
+		{id: "forgejo", title: "Forgejo publication", prerequisites: []string{"worker", "sandbox-login"}},
 		{id: "webhook", title: "Signed webhook ingress", prerequisites: []string{"forgejo"}},
 	}
 	var totalAdmin, enabledAdmin int
@@ -225,6 +230,33 @@ func (a *api) buildSetupStatus(r *http.Request) ([]rawSetupStep, error) {
 		steps[7].status, steps[7].detail = "action_required", "No worker is registered"
 	}
 
+	var loginRequiredCount int
+	var loginWorkerID, loginMessage string
+	if err := a.db.QueryRow(ctx, `SELECT count(*),coalesce(min(id),''),coalesce(min(sandbox_login_message),'') FROM workers WHERE sandbox_login_required=true AND state<>'revoked'`).Scan(&loginRequiredCount, &loginWorkerID, &loginMessage); err != nil {
+		return nil, err
+	}
+	var pendingLoginID, pendingLoginWorker, pendingLoginStatus, pendingLoginCode string
+	pendingErr := a.db.QueryRow(ctx, `SELECT id,worker_id,status,user_code FROM worker_sandbox_logins WHERE status IN ('requested','starting','awaiting') ORDER BY created_at DESC LIMIT 1`).Scan(&pendingLoginID, &pendingLoginWorker, &pendingLoginStatus, &pendingLoginCode)
+	if pendingErr != nil && !errors.Is(pendingErr, pgx.ErrNoRows) {
+		return nil, pendingErr
+	}
+	switch {
+	case pendingLoginID != "":
+		detail := fmt.Sprintf("Sandbox login %s for worker %s", pendingLoginStatus, pendingLoginWorker)
+		if pendingLoginCode != "" {
+			detail += " (code " + pendingLoginCode + ")"
+		}
+		steps[8].status, steps[8].detail = "action_required", detail
+	case loginRequiredCount > 0:
+		detail := "Worker " + loginWorkerID + " requires sbx login"
+		if loginMessage != "" {
+			detail += ": " + loginMessage
+		}
+		steps[8].status, steps[8].detail = "action_required", detail
+	default:
+		steps[8].status, steps[8].detail = "complete", "No worker sandbox login is required"
+	}
+
 	forgejoParts := []string{a.cfg.ForgejoURL, a.cfg.ForgejoAuthorization, a.cfg.ForgejoCIActor, a.cfg.ForgejoCIContext}
 	present := 0
 	for _, part := range forgejoParts {
@@ -233,22 +265,22 @@ func (a *api) buildSetupStatus(r *http.Request) ([]rawSetupStep, error) {
 		}
 	}
 	if present == 0 {
-		steps[8].status, steps[8].detail = "action_required", "Forgejo publication is not configured"
+		steps[9].status, steps[9].detail = "action_required", "Forgejo publication is not configured"
 	} else if present < len(forgejoParts) {
-		steps[8].status, steps[8].detail = "invalid", "Forgejo configuration is incomplete"
+		steps[9].status, steps[9].detail = "invalid", "Forgejo configuration is incomplete"
 	} else if parsed, parseErr := url.Parse(a.cfg.ForgejoURL); parseErr != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil {
-		steps[8].status, steps[8].detail = "invalid", "Forgejo URL is invalid"
+		steps[9].status, steps[9].detail = "invalid", "Forgejo URL is invalid"
 	} else {
-		steps[8].status, steps[8].detail = "complete", "Forgejo publication configuration is present"
+		steps[9].status, steps[9].detail = "complete", "Forgejo publication configuration is present"
 	}
 
 	switch {
 	case a.cfg.ForgejoWebhookSecret == "":
-		steps[9].status, steps[9].detail = "action_required", "Webhook secret is not configured"
+		steps[10].status, steps[10].detail = "action_required", "Webhook secret is not configured"
 	case a.webhookSecretCollision():
-		steps[9].status, steps[9].detail = "invalid", "Webhook secret reuses another credential purpose"
+		steps[10].status, steps[10].detail = "invalid", "Webhook secret reuses another credential purpose"
 	default:
-		steps[9].status, steps[9].detail = "complete", "Signed webhook secret is configured"
+		steps[10].status, steps[10].detail = "complete", "Signed webhook secret is configured"
 	}
 	return steps, nil
 }

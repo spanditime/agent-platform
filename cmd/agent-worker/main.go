@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -252,6 +253,14 @@ type workerRunner struct {
 	sleep          func(context.Context, time.Duration) error
 	randFloat      func() float64
 	sandboxRuntime isolation.Runtime
+
+	loginMu            sync.Mutex
+	activeLogins       map[string]bool
+	lastHealthRequired bool
+	lastHealthAt       time.Time
+	healthInterval     time.Duration
+	probeSandboxLogin  func(context.Context) (bool, string)
+	runSandboxLogin    func(context.Context, func(string, string, string, string)) error
 }
 
 func (r *workerRunner) sandbox() isolation.Runtime {
@@ -400,10 +409,14 @@ func (r *workerRunner) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	r.maintainSandboxHealth(ctx, true)
+	r.maintainSandboxLogin(ctx)
 	attempt := 1
 	for {
 		switch state {
 		case "active":
+			r.maintainSandboxHealth(ctx, false)
+			r.maintainSandboxLogin(ctx)
 			err := r.claimOnce(ctx)
 			if err == nil {
 				return nil
@@ -427,6 +440,8 @@ func (r *workerRunner) run(ctx context.Context) error {
 				attempt = 1
 			}
 		case "pending", "paused":
+			r.maintainSandboxHealth(ctx, false)
+			r.maintainSandboxLogin(ctx)
 			if err := r.wait(ctx, attempt); err != nil {
 				return err
 			}
@@ -667,6 +682,7 @@ func executeClaimWithRuntime(ctx context.Context, c client, job claim, runtime i
 	}
 	cancelRun()
 	if err != nil {
+		reportSandboxLoginFailure(context.Background(), c, err)
 		if existing, ok := result.(map[string]any); !ok || existing["protectedPathViolations"] == nil {
 			result = map[string]any{"error": secretboundary.Redact(err.Error(), secretValues), "baselineCommit": job.BaselineCommit, "captured": result}
 		} else {

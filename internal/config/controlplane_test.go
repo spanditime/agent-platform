@@ -25,6 +25,10 @@ func TestControlPlaneValidate(t *testing.T) {
 		{"vault backend missing config", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", SecretBackend: "vault"}, false},
 		{"vault backend loopback fixture", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", SecretBackend: "vault", VaultAddr: "http://127.0.0.1:8200", VaultToken: "vault-token"}, true},
 		{"vault backend remote plaintext", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", SecretBackend: "vault", VaultAddr: "http://vault.example.invalid:8200", VaultToken: "vault-token"}, false},
+		{"n8n webhook https", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", N8NWebhookURL: "https://n8n.example.invalid/webhook"}, true},
+		{"n8n webhook loopback http", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", N8NWebhookURL: "http://127.0.0.1:5678/webhook"}, true},
+		{"n8n webhook remote http rejected", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", N8NWebhookURL: "http://n8n.example.invalid/webhook"}, false},
+		{"n8n webhook userinfo rejected", ControlPlane{ListenAddr: "127.0.0.1:8080", DatabaseURL: "postgresql://localhost/platform", N8NWebhookURL: "https://user:pass@n8n.example.invalid/webhook"}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

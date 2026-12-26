@@ -40,6 +40,7 @@ CREATE TABLE manual_sessions (
     state text NOT NULL CHECK (state IN ('created','running','paused','resumed','terminated','failed')) DEFAULT 'created',
     title text NOT NULL DEFAULT '',
     inference_token_hash bytea,
+    git_token_hash bytea,
     inference_token_expires_at timestamptz,
     grant_revision text NOT NULL DEFAULT 'manual-v1',
     cleanup_status text NOT NULL DEFAULT '',

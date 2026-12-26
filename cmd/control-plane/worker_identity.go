@@ -155,7 +155,10 @@ func (a *api) getWorkerState(w http.ResponseWriter, r *http.Request) {
 	var capabilities json.RawMessage
 	var lastSeen time.Time
 	var activatedAt *time.Time
-	err := a.db.QueryRow(r.Context(), `UPDATE workers SET last_seen_at=now() WHERE id=$1 AND state IN ('pending','active','paused') RETURNING state,capabilities,last_seen_at,activated_at`, id).Scan(&state, &capabilities, &lastSeen, &activatedAt)
+	var loginRequired bool
+	var loginMessage string
+	var loginUpdated *time.Time
+	err := a.db.QueryRow(r.Context(), `UPDATE workers SET last_seen_at=now() WHERE id=$1 AND state IN ('pending','active','paused') RETURNING state,capabilities,last_seen_at,activated_at,sandbox_login_required,sandbox_login_message,sandbox_login_updated_at`, id).Scan(&state, &capabilities, &lastSeen, &activatedAt, &loginRequired, &loginMessage, &loginUpdated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 401, "unauthorized")
 		return
@@ -165,7 +168,7 @@ func (a *api) getWorkerState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{"id": id, "state": state, "capabilities": capabilities, "lastSeenAt": lastSeen, "activatedAt": activatedAt})
+	writeJSON(w, 200, map[string]any{"id": id, "state": state, "capabilities": capabilities, "lastSeenAt": lastSeen, "activatedAt": activatedAt, "sandboxLoginRequired": loginRequired, "sandboxLoginMessage": loginMessage, "sandboxLoginUpdatedAt": loginUpdated})
 }
 
 func (a *api) authenticatedWorker(next http.HandlerFunc) http.HandlerFunc {
@@ -196,7 +199,7 @@ func authenticatedWorkerID(r *http.Request) string {
 }
 
 func (a *api) listWorkers(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT id,state,capabilities,last_seen_at,created_at,activated_at FROM workers ORDER BY id`)
+	rows, err := a.db.Query(r.Context(), `SELECT id,state,capabilities,last_seen_at,created_at,activated_at,sandbox_login_required,sandbox_login_message,sandbox_login_updated_at FROM workers ORDER BY id`)
 	if err != nil {
 		writeError(w, 500, "storage_error")
 		return
@@ -209,11 +212,14 @@ func (a *api) listWorkers(w http.ResponseWriter, r *http.Request) {
 		var lastSeen *time.Time
 		var createdAt time.Time
 		var activatedAt *time.Time
-		if rows.Scan(&id, &state, &capabilities, &lastSeen, &createdAt, &activatedAt) != nil {
+		var loginRequired bool
+		var loginMessage string
+		var loginUpdated *time.Time
+		if rows.Scan(&id, &state, &capabilities, &lastSeen, &createdAt, &activatedAt, &loginRequired, &loginMessage, &loginUpdated) != nil {
 			writeError(w, 500, "storage_error")
 			return
 		}
-		items = append(items, map[string]any{"id": id, "state": state, "capabilities": capabilities, "lastSeenAt": lastSeen, "createdAt": createdAt, "activatedAt": activatedAt})
+		items = append(items, map[string]any{"id": id, "state": state, "capabilities": capabilities, "lastSeenAt": lastSeen, "createdAt": createdAt, "activatedAt": activatedAt, "sandboxLoginRequired": loginRequired, "sandboxLoginMessage": loginMessage, "sandboxLoginUpdatedAt": loginUpdated})
 	}
 	if rows.Err() != nil {
 		writeError(w, 500, "storage_error")
@@ -229,7 +235,10 @@ func (a *api) getWorker(w http.ResponseWriter, r *http.Request) {
 	var lastSeen *time.Time
 	var createdAt time.Time
 	var activatedAt *time.Time
-	err := a.db.QueryRow(r.Context(), `SELECT id,state,capabilities,last_seen_at,created_at,activated_at FROM workers WHERE id=$1`, r.PathValue("id")).Scan(&id, &state, &capabilities, &lastSeen, &createdAt, &activatedAt)
+	var loginRequired bool
+	var loginMessage string
+	var loginUpdated *time.Time
+	err := a.db.QueryRow(r.Context(), `SELECT id,state,capabilities,last_seen_at,created_at,activated_at,sandbox_login_required,sandbox_login_message,sandbox_login_updated_at FROM workers WHERE id=$1`, r.PathValue("id")).Scan(&id, &state, &capabilities, &lastSeen, &createdAt, &activatedAt, &loginRequired, &loginMessage, &loginUpdated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 404, "worker_not_found")
 		return
@@ -239,7 +248,7 @@ func (a *api) getWorker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{"id": id, "state": state, "capabilities": capabilities, "lastSeenAt": lastSeen, "createdAt": createdAt, "activatedAt": activatedAt})
+	writeJSON(w, 200, map[string]any{"id": id, "state": state, "capabilities": capabilities, "lastSeenAt": lastSeen, "createdAt": createdAt, "activatedAt": activatedAt, "sandboxLoginRequired": loginRequired, "sandboxLoginMessage": loginMessage, "sandboxLoginUpdatedAt": loginUpdated})
 }
 
 func (a *api) setWorkerState(w http.ResponseWriter, r *http.Request) {

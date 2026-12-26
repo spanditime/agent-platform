@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -37,6 +38,112 @@ func manualCall(t *testing.T, app http.Handler, method, path, token string, body
 	rec := httptest.NewRecorder()
 	app.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestPostgresManualGitBrokerAndSeparateCredential(t *testing.T) {
+	db, _ := openAdminTestDB(t)
+	cfg, _ := privateKeyConfig(t)
+	const r1 = "1111111111111111111111111111111111111111"
+	var mu sync.Mutex
+	var lastAuth string
+	forgejo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		lastAuth = r.Header.Get("Authorization")
+		mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/fixture/repo/info/refs":
+			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+			_, _ = w.Write([]byte("001e# service=git-upload-pack\n0000"))
+		case r.Method == http.MethodPost && r.URL.Path == "/fixture/repo/git-upload-pack":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("PACK"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer forgejo.Close()
+	cfg.ForgejoURL = forgejo.URL
+	cfg.ForgejoAuthorization = "token service-fixture"
+	fake := &fakeQueueSource{head: r1, revisions: map[string]map[string]string{
+		r1: {"project.yaml": manualProjectManifest},
+	}}
+	app := newAPIWithQueueSource(db, cfg, fake)
+	cookie, csrf := bootstrapAdmin(t, app, "admin", "admin-password-123")
+	if rec := adminCall(t, app, http.MethodPost, "/v1/chatgpt/credential-key", map[string]string{"action": "generate"}, cookie, csrf); rec.Code != http.StatusCreated {
+		t.Fatalf("credential key status %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := adminCall(t, app, http.MethodPost, "/v1/projects", queueProjectBody("manual-git-proj", forgejo.URL+"/fixture/repo", r1), cookie, csrf); rec.Code != http.StatusCreated {
+		t.Fatalf("create project = %d %s", rec.Code, rec.Body.String())
+	}
+	configureQueueModel(t, app, cookie, csrf, "manual-git-proj", "git-model", []string{"coding", "tool-use", "structured-output"})
+	credential := adminCall(t, app, http.MethodPost, "/v1/projects/manual-git-proj/manual-credentials", map[string]string{"name": "operator"}, cookie, csrf)
+	if credential.Code != http.StatusCreated {
+		t.Fatalf("create credential = %d %s", credential.Code, credential.Body.String())
+	}
+	token := decodeObject(t, credential)["token"].(string)
+	session := manualCall(t, app, http.MethodPost, "/v1/projects/manual-git-proj/manual-sessions", token, map[string]any{"revision": r1})
+	if session.Code != http.StatusCreated {
+		t.Fatalf("create session = %d %s", session.Code, session.Body.String())
+	}
+	sessionBody := decodeObject(t, session)
+	sessionID := sessionBody["session"].(map[string]any)["id"].(string)
+	gitToken := sessionBody["grants"].(map[string]any)["gitToken"].(string)
+
+	// Allowed smart-HTTP read through the broker uses the server-held Forgejo credential.
+	readReq := httptest.NewRequest(http.MethodGet, "/v1/manual-git/"+sessionID+"/fixture/repo/info/refs?service=git-upload-pack", nil)
+	readReq.Header.Set("Authorization", "Bearer "+gitToken)
+	readRec := httptest.NewRecorder()
+	app.ServeHTTP(readRec, readReq)
+	if readRec.Code != http.StatusOK || !strings.Contains(readRec.Body.String(), "git-upload-pack") {
+		t.Fatalf("manual git read = %d %s", readRec.Code, readRec.Body.String())
+	}
+	mu.Lock()
+	if lastAuth != "token service-fixture" {
+		t.Fatalf("upstream forgejo authorization = %q", lastAuth)
+	}
+	mu.Unlock()
+	// Wrong repository path and disallowed push ref are refused.
+	wrongRepo := httptest.NewRequest(http.MethodGet, "/v1/manual-git/"+sessionID+"/fixture/other/info/refs?service=git-upload-pack", nil)
+	wrongRepo.Header.Set("Authorization", "Bearer "+gitToken)
+	wrongRec := httptest.NewRecorder()
+	app.ServeHTTP(wrongRec, wrongRepo)
+	if wrongRec.Code != http.StatusForbidden {
+		t.Fatalf("wrong manual git repo = %d", wrongRec.Code)
+	}
+	badPush := httptest.NewRequest(http.MethodPost, "/v1/manual-git/"+sessionID+"/fixture/repo/git-receive-pack", strings.NewReader("0000"))
+	badPush.Header.Set("Authorization", "Bearer "+gitToken)
+	badPushRec := httptest.NewRecorder()
+	app.ServeHTTP(badPushRec, badPush)
+	if badPushRec.Code != http.StatusForbidden {
+		t.Fatalf("disallowed manual git push = %d", badPushRec.Code)
+	}
+
+	// Separate manual connection with its own encrypted Forgejo credential is used by the broker.
+	if rec := adminCall(t, app, http.MethodPut, "/v1/projects/manual-git-proj/manual-connection", map[string]any{"connectionMode": "reuse", "forgejoAuthorization": "token separate-manual-fixture"}, cookie, csrf); rec.Code != http.StatusOK {
+		t.Fatalf("put manual connection = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := adminCall(t, app, http.MethodGet, "/v1/projects/manual-git-proj/manual-connection", nil, cookie, ""); rec.Code != http.StatusOK || decodeObject(t, rec)["hasForgejoCredential"] != true {
+		t.Fatalf("get manual connection = %d %s", rec.Code, rec.Body.String())
+	}
+	session2 := manualCall(t, app, http.MethodPost, "/v1/projects/manual-git-proj/manual-sessions", token, map[string]any{"revision": r1})
+	if session2.Code != http.StatusCreated {
+		t.Fatalf("create second session = %d %s", session2.Code, session2.Body.String())
+	}
+	session2Body := decodeObject(t, session2)
+	session2ID := session2Body["session"].(map[string]any)["id"].(string)
+	gitToken2 := session2Body["grants"].(map[string]any)["gitToken"].(string)
+	readReq2 := httptest.NewRequest(http.MethodGet, "/v1/manual-git/"+session2ID+"/fixture/repo/info/refs?service=git-upload-pack", nil)
+	readReq2.Header.Set("Authorization", "Bearer "+gitToken2)
+	readRec2 := httptest.NewRecorder()
+	app.ServeHTTP(readRec2, readReq2)
+	if readRec2.Code != http.StatusOK {
+		t.Fatalf("second manual git read = %d %s", readRec2.Code, readRec2.Body.String())
+	}
+	mu.Lock()
+	if lastAuth != "token separate-manual-fixture" {
+		t.Fatalf("separate manual forgejo authorization = %q", lastAuth)
+	}
+	mu.Unlock()
 }
 
 func TestPostgresManualSessionsCredentialsConnectionBrokerageAndNonAuthorization(t *testing.T) {
@@ -113,8 +220,15 @@ func TestPostgresManualSessionsCredentialsConnectionBrokerageAndNonAuthorization
 		t.Fatalf("profile revision mismatch: %v", profile["revision"])
 	}
 	grants := sessionBody["grants"].(map[string]any)
-	if len(grants["inferenceToken"].(string)) != 64 || grants["gitBranch"] != "manual/"+sessionID {
+	if len(grants["inferenceToken"].(string)) != 64 || len(grants["gitToken"].(string)) != 64 || grants["gitBranch"] != "manual/"+sessionID || !strings.Contains(grants["gitURL"].(string), "/v1/manual-git/"+sessionID+"/fixture/manual-proj") {
 		t.Fatalf("unexpected grants: %v", grants)
+	}
+	badGit := httptest.NewRequest(http.MethodGet, "/v1/manual-git/"+sessionID+"/fixture/manual-proj/info/refs?service=git-upload-pack", nil)
+	badGit.Header.Set("Authorization", "Bearer "+strings.Repeat("0", 64))
+	badGitRec := httptest.NewRecorder()
+	app.ServeHTTP(badGitRec, badGit)
+	if badGitRec.Code != http.StatusForbidden {
+		t.Fatalf("bad manual git grant = %d", badGitRec.Code)
 	}
 
 	// Cross-project and privileged use are rejected without state change.
@@ -190,6 +304,11 @@ func TestPostgresManualSessionsCredentialsConnectionBrokerageAndNonAuthorization
 	var auditRows int
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM manual_audit WHERE action IN ('credential.create','credential.rotate','credential.revoke','session.create','session.resume','session.terminate')`).Scan(&auditRows); err != nil || auditRows < 6 {
 		t.Fatalf("manual audit rows = %d err=%v", auditRows, err)
+	}
+	page := adminCall(t, app, http.MethodGet, "/console", nil, cookie, "")
+	script := adminCall(t, app, http.MethodGet, "/assets/console.js", nil, cookie, "")
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Manual development") || !strings.Contains(page.Body.String(), "create-manual-credential") || !strings.Contains(page.Body.String(), "save-manual-connection") || script.Code != http.StatusOK || !strings.Contains(script.Body.String(), "create-manual-credential") {
+		t.Fatalf("console manual development UI missing: page=%d script=%d", page.Code, script.Code)
 	}
 
 	// Separate manual connections use their own provider/model and broker inference safely.

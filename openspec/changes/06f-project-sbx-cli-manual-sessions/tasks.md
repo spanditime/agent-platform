@@ -3,7 +3,7 @@
 ## 1. Credentials and connection policy
 
 - [x] 1.1 Add a migration and domain model for project-scoped manual-development credentials (hashed, one-time display, rotation, revocation, audit) and per-project connection selection (reuse worker connections vs separate manual-development connections).
-- [ ] 1.2 Add admin API and console metadata/controls for creating/rotating/revoking manual-development credentials and selecting/switching connections; enforce project binding and reject admin, approval, merge, protection and cross-project use. (Admin API and enforcement implemented; admin console controls pending.)
+- [x] 1.2 Add admin API and console metadata/controls for creating/rotating/revoking manual-development credentials and selecting/switching connections; enforce project binding and reject admin, approval, merge, protection and cross-project use.
 - [x] 1.3 Implement short-lived grant brokerage for manual sessions over reused worker connections or separate admin-configured manual connections; keep long-lived provider/Forgejo/database credentials out of CLI, sandbox, logs and audit.
 
 ## 2. Manual session persistence and API

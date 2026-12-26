@@ -209,6 +209,32 @@
     </section>
 
     <section>
+      <h2>Manual development</h2>
+      <p class="hint">Project-scoped manual-development credentials and interactive sandbox connection selection. Credential tokens are shown once; long-lived provider, Forgejo and database credentials are never returned.</p>
+      <div class="row">
+        <div><label for="manual-project">Project ID</label><input id="manual-project" autocomplete="off"></div>
+        <div><label for="manual-name">Credential name (optional)</label><input id="manual-name" autocomplete="off"></div>
+      </div>
+      <button id="create-manual-credential" type="button">Create manual credential</button>
+      <button id="load-manual-credentials" type="button">Load credentials</button>
+      <div id="manual-credential-list" class="status">Not loaded.</div>
+      <div class="row">
+        <div><label for="manual-credential-id">Manual credential ID</label><input id="manual-credential-id" autocomplete="off"></div>
+        <div><label for="manual-connection-mode">Connection mode</label><select id="manual-connection-mode"><option>reuse</option><option>separate</option></select></div>
+      </div>
+      <button id="rotate-manual-credential" type="button">Rotate credential</button>
+      <button id="revoke-manual-credential" type="button">Revoke credential</button>
+      <div class="row">
+        <div><label for="manual-provider">Separate provider ID</label><input id="manual-provider" autocomplete="off"></div>
+        <div><label for="manual-model">Separate model ID</label><input id="manual-model" autocomplete="off"></div>
+      </div>
+      <button id="save-manual-connection" type="button">Save connection selection</button>
+      <button id="load-manual-connection" type="button">Load connection selection</button>
+      <div id="manual-connection" class="status">Not loaded.</div>
+      <pre id="manual-credential-once" class="hidden"></pre>
+    </section>
+
+    <section>
       <h2>Workers</h2>
       <label for="worker-id">Worker UUID (leave blank to generate)</label><input id="worker-id" autocomplete="off">
       <button id="create-worker" type="button">Create pending worker</button>
@@ -219,6 +245,12 @@
       <div id="worker-list" class="status">Not loaded.</div>
       <p class="hint">One-time worker credentials are shown here once after creation or rotation and are never stored by the browser.</p>
       <pre id="worker-once" class="hidden"></pre>
+      <h2>Worker sandbox login (sbx)</h2>
+      <p class="hint">If a worker reports that Docker Sandboxes needs a sign-in, start an interactive `sbx login` and complete the device URL/code below. Only the short-lived device code and URL are shown.</p>
+      <div id="sandbox-login-panel" class="status">No worker requires sandbox login.</div>
+      <button id="start-sandbox-login" type="button">Start interactive sbx login</button>
+      <button id="check-sandbox-login" type="button">Check sandbox login status</button>
+      <div id="sandbox-login-output" class="status">Not started.</div>
     </section>
   </div>
 </body>
