@@ -12,6 +12,7 @@ The [implementation specification index](../agent-platform-spec.md) links the fu
 - [Docker Compose test harness evidence](knowledge/compose-test-harness.md)
 - [Real OpenCode + DeepSeek validation evidence](knowledge/real-open-code-deepseek-validation.md)
 - [Sandbox-in-sandbox deployment harness evidence](knowledge/sbx-in-sbx-deployment.md)
+- [NixOS deployment and external infrastructure runbook](knowledge/nixos-deployment-runbook.md)
 - [First in-use operator runbook](knowledge/first-in-use-operator-runbook.md)
 - [Governance policy views](governance/README.md)
 - [Active numbered OpenSpec iterations](../openspec/changes/)

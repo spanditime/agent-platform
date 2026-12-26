@@ -1,33 +1,33 @@
-# Changelog — 07-dogfood-first-change
+# Implementation changelog
 
-Concise record of actual work, validation run and material limitations.
+Records actual work and readiness evidence. Planned work remains in `tasks.md`.
+This is a validation iteration; no product requirements are added.
 
-## 2026-12-18 — real OpenCode + DeepSeek worker validation
+## 2026-12-26 — Enablers for first in-use/dogfooding run
 
-- Added an opt-in real-provider validation script
-  `scripts/test-real-deepseek-worker.sh` that runs the real project-flake
-  OpenCode agent against the live DeepSeek API through the control-plane
-  loopback inference proxy (replaces the mock with `https://api.deepseek.com`).
-- Added an opt-in `AP_OPENCODE_REASONING_EFFORT` worker setting that injects an
-  OpenAI-compatible `reasoning_effort` body field into the claim-scoped
-  OpenCode model config; empty leaves provider defaults unchanged. Added unit
-  coverage in `internal/adapters/opencode/adapter_extra_test.go`.
-- Added temp git-ignored `test.env` (defaults: `deepseek-flash`,
-  `AP_OPENCODE_REASONING_EFFORT=low`); `test.env` is excluded via `.gitignore`.
-- Validation actually run:
-  - `bash scripts/test-deepseek-worker-fixture.sh` — passed (hermetic mock baseline).
-  - `bash scripts/test-real-deepseek-worker.sh` — passed against live
-    `https://api.deepseek.com` with `deepseek-flash` and low reasoning; attempt
-    `completed`, real commit produced, no credential leakage.
-  - `go test ./internal/adapters/opencode/...`, `go vet`, `go build ./cmd/...` — passed.
-  - `task validate:fast` — passed (coverage gate passed; compose scenarios
-    skipped as not requested).
-- Evidence recorded in `docs/knowledge/real-open-code-deepseek-validation.md`.
+Completed enablers and evidence:
 
-## Material limitations
+- Real OpenCode + live DeepSeek validation (`scripts/test-real-deepseek-worker.sh`, `scripts/test-real-deepseek-worker.sh` uses `deepseek-flash` with low reasoning via `AP_OPENCODE_REASONING_EFFORT`): worker→OpenCode 2.4.1→control-plane loopback inference proxy→`https://api.deepseek.com` completed with a real commit and no credential leakage. Evidence: `docs/knowledge/real-open-code-deepseek-validation.md`.
+- Continuous scheduling (`14-continuous-scheduling`): dependency-DAG cycle/missing rejection, per-project/global quotas with reserved capacity and fairness dispatch, administrator cancellation with stale-fencing rejection, bounded transient retry and permanent escalation, optional credential-free n8n feedback; PostgreSQL/API tests and validation passed.
+- Manual-development CLI and sessions (`06f` core): migration `000013`, project-scoped manual credentials (hash/rotate/revoke/audit, non-admin/non-approval), connection selection (reuse vs separate), persisted manual sessions/events, short-lived inference and feature-branch Git grants, admin console controls, `cmd/agent-platform` CLI, and DB/CLI tests.
+- Interactive `sbx login` flow: worker health probe (`sbx diagnose --format json`) reports `sandboxLoginRequired`; setup checklist + Workers panel notify the operator; console "Start interactive sbx login" triggers worker `sbx login` device-code flow and displays URL/code until authenticated. Migration `000014`; fixture `tests/fixtures/sandbox-login/login-flow.sh` passed in `validate:integration`.
+- Sandbox-in-sandbox harness `scripts/sbx-in-sbx-deployment.sh` (`task validate:sbx-deployment`) with explicit skip behavior; `sbx-interface.sh` now skips cleanly when Docker Sandboxes is not signed in. Compose stack with Forgejo runner verified (`Compose probe suite passed`; Forgejo Runner workflow probe passed). Evidence: `docs/knowledge/sbx-in-sbx-deployment.md`.
+- NixOS packaging/modules verified: fixed stale Go `vendorHash` and added `git` test input in `nix/packages/*.nix`; `nix flake check path:.` passed (all checks). Deployment/operator runbook recorded: `docs/knowledge/nixos-deployment-runbook.md` (modules, environment files, worker token, external Forgejo/runner/branch-protection provisioning, interactive sbx login).
+- Self-registration readiness test `TestPostgresDogfoodingSelfRegistrationAndActiveChangeDiscovery`: registers the real `project.yaml`, `.agent-platform/agents.yml` and `.agents/roles/*.yaml`, scans the repository's actual active OpenSpec changes at an exact revision, and verifies every unapproved change is blocked with `plan-unapproved` blockers and no jobs are created (real sandbox profile parses).
 
-- Full `06e` Forgejo/runner sandbox-in-sandbox stack, `06f` manual-session CLI
-  and `14` continuous scheduling are not implemented in this change; their
-  tasks remain open. Only the worker/OpenCode/live-provider path was validated.
-- `test.env` still holds the temporary key locally (git-ignored); delete after
-  use.
+Validation actually run on 2026-12-26:
+
+- `go test ./...`, `go vet ./...` — passed.
+- `bash scripts/validate-migrations.sh` — passed (46 application tables).
+- `bash scripts/test-postgres.sh` — passed all `TestPostgres*` suites; coverage gate 68.93% (>= 68.33% baseline).
+- `task validate:fast` — passed.
+- `task validate:integration` — passed (including the new interactive sbx login fixture; `sbx-interface.sh` skipped cleanly because the host Docker Sandboxes daemon is not signed in).
+- `bash tests/compose/run.sh --with-runner` — passed.
+- `nix flake check path:.` — passed.
+- `bash scripts/sbx-in-sbx-deployment.sh --check` — `SKIPPED (not run): sibling sandbox creation unavailable: error: not signed in to Docker` (prerequisite not met).
+
+Readiness blockers for the dogfooding run itself (not self-approvable):
+
+- The readiness check in task 1.1 remains open: `06e` full sibling-microVM validation and `06f` agent-validation tasks require a signed-in host Docker Sandboxes daemon (`sbx login`) and the externally provisioned Forgejo/Actions runner host; neither is available in this environment.
+- Task 1.2 requires the human sponsor to select one real bounded change and commit a human-authored `plan-approval.yaml`; no active change currently has an approval marker, so the scanner correctly reports `plan-unapproved` for all of them.
+- Tasks 3.x–5.x require human approval/merge authorization and a real Forgejo project/runner, which the agent cannot supply or self-approve (GOV-002/GOV-004/GOV-005/GOV-012).

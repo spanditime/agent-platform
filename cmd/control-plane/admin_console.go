@@ -80,7 +80,7 @@ func (a *api) buildSetupStatus(r *http.Request) ([]rawSetupStep, error) {
 		{id: "project", title: "Registered project", prerequisites: []string{"model"}},
 		{id: "mapping", title: "Project workload mapping", prerequisites: []string{"project", "model"}},
 		{id: "worker", title: "Active worker", prerequisites: []string{"mapping"}},
-		{id: "sandbox-login", title: "Worker sandbox login", prerequisites: []string{"worker"}},
+		{id: "sandbox-login", title: "Worker sandbox login", prerequisites: []string{}},
 		{id: "forgejo", title: "Forgejo publication", prerequisites: []string{"worker", "sandbox-login"}},
 		{id: "webhook", title: "Signed webhook ingress", prerequisites: []string{"forgejo"}},
 	}

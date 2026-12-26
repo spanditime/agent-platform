@@ -15,6 +15,36 @@ case "$cmd" in
   version)
     echo "sbx version v0.54.0 fake"
     ;;
+  diagnose)
+    if [[ -f "$state_dir/authenticated" ]]; then
+      echo '{"version":"1.1","checks":[{"id":"authentication","name":"Authentication","status":"pass","message":"signed in","detail":"","hint":""}]}'
+    else
+      echo '{"version":"1.1","checks":[{"id":"authentication","name":"Authentication","status":"fail","message":"not signed in","detail":"","hint":"Run: sbx login"}]}'
+    fi
+    ;;
+  login)
+    echo "By logging in, you agree to our Subscription Service Agreement."
+    echo "Your one-time device confirmation code is: FAKE-CODE"
+    echo "Open this URL to sign in: https://login.docker.com/activate?user_code=FAKE-CODE"
+    echo "Waiting for authentication..."
+    if [[ "${AP_FAKE_SBX_LOGIN_FAIL:-0}" == "1" ]]; then
+      echo "error: auth login failed: fake"
+      exit 1
+    fi
+    if [[ -n "${AP_FAKE_SBX_LOGIN_WAIT_FILE:-}" ]]; then
+      for _ in $(seq 1 300); do
+        [[ -f "$AP_FAKE_SBX_LOGIN_WAIT_FILE" ]] && break
+        sleep 0.2
+      done
+      if [[ ! -f "$AP_FAKE_SBX_LOGIN_WAIT_FILE" ]]; then
+        echo "error: auth login timed out"
+        exit 1
+      fi
+    fi
+    mkdir -p "$state_dir"
+    touch "$state_dir/authenticated"
+    echo "Logged in."
+    ;;
   daemon)
     shift || true
     echo "Status: running"
