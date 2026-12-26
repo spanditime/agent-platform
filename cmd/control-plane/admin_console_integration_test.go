@@ -38,7 +38,7 @@ func openAdminTestDB(t *testing.T) (*pgxpool.Pool, context.Context) {
 
 func resetAdminTestTables(t *testing.T, db *pgxpool.Pool) {
 	t.Helper()
-	_, err := db.Exec(context.Background(), `TRUNCATE TABLE admin_audit,admin_sessions,admin_users,bootstrap_state,event_inbox,event_outbox,approvals,validation_runs,pull_request_links,leases,attempts,jobs,task_definitions,project_model_mappings,model_catalog,chatgpt_connections,api_providers,workers,projects,secret_audit,secret_grants,secret_versions,secrets,secret_scopes,bot_audit,bot_git_grants,bot_api_keys,bot_forgejo_credentials,project_bots,project_scans,project_changes,project_tasks,project_blockers,delivery_queue,scheduling_policies,project_dispatch_state RESTART IDENTITY CASCADE`)
+	_, err := db.Exec(context.Background(), `TRUNCATE TABLE admin_audit,admin_sessions,admin_users,bootstrap_state,event_inbox,event_outbox,approvals,validation_runs,pull_request_links,leases,attempts,jobs,task_definitions,project_model_mappings,model_catalog,chatgpt_connections,api_providers,workers,projects,secret_audit,secret_grants,secret_versions,secrets,secret_scopes,bot_audit,bot_git_grants,bot_api_keys,bot_forgejo_credentials,project_bots,project_scans,project_changes,project_tasks,project_blockers,delivery_queue,scheduling_policies,project_dispatch_state,manual_credentials,project_manual_connections,manual_sessions,manual_session_events,manual_audit RESTART IDENTITY CASCADE`)
 	if err != nil {
 		t.Fatalf("reset tables: %v", err)
 	}
