@@ -1,0 +1,23 @@
+apiVersion: agent-platform.dev/v1alpha1
+kind: AgentRole
+id: developer
+status: enforced-contract
+readOnly: false
+capabilities:
+  requiredModel:
+    - "coding"
+    - "tool-use"
+    - "structured-output"
+writeScopes:
+  allowed:
+    - "dogfood-result.txt"
+    - "cmd/**"
+    - "tests/**"
+    - "openspec/changes/**"
+  protected:
+    - "openspec/specs/**"
+    - "docs/product/roadmap.yaml"
+    - "docs/governance/policy.yaml"
+    - ".agents/roles/**"
+    - ".agent-platform/agents.yml"
+    - "project.yaml"

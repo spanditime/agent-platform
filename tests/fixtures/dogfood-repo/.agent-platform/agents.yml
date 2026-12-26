@@ -1,0 +1,15 @@
+version: 1
+runtime:
+  kind: opencode
+  version: 2.4.1
+workloadRoles:
+  planning: developer
+  development: developer
+  bugfix: developer
+agents:
+  developer:
+    tools: [read, edit, write, bash, glob, grep, list, todowrite]
+    secretRefs: []
+    policies:
+      work: repository-work-v1
+      sandbox: execution-isolation-v1

@@ -24,6 +24,11 @@
       nixosModules = {
         control-plane = import ./nix/modules/control-plane.nix;
         agent-worker = import ./nix/modules/agent-worker.nix;
+        agent-platform-host = import ./deploy/nixos/agent-platform-host.nix;
+      };
+      nixosConfigurations.agent-platform-minimal = nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        modules = [ ./deploy/nixos/minimal-host.nix ];
       };
       checks = forAllSystems (system:
         let

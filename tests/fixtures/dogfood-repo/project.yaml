@@ -1,0 +1,58 @@
+apiVersion: platform/v1alpha1
+kind: Project
+metadata:
+  id: dogfood-test
+  name: Dogfood Test Project
+  description: Dedicated managed repository for real Forgejo/Git validation before self-dogfooding
+repository:
+  stableBranch: main
+knowledge:
+  specificationProvider: openspec
+  specs: openspec/specs
+  changes: openspec/changes
+  tasks: planning/tasks
+  roadmap: docs/product/roadmap.yaml
+  architecture: docs/architecture
+  decisions: docs/decisions
+  lessons: docs/governance/lessons
+developmentEnvironment:
+  provider: nix-flake
+  flake: .
+  shell: default
+validation:
+  fast: [task, validate:fast]
+  full: [task, validate:full]
+  integration: [task, validate:integration]
+  architecture: [task, validate:architecture]
+  specs: [task, validate:specs]
+  preCommit:
+    - [git, diff, --check]
+execution:
+  profile: docker-sandbox
+  supportedProfiles: [docker-sandbox]
+  maxParallelAgents: 1
+  maxFixAttempts: 3
+  sandbox:
+    backend: docker-sandboxes
+    kit: docker.io/sbx/opencode@sha256:3352ff419c8c808cc8735b18eedf51daa107fb4f20821c3bc2e84106a26d942c
+    kits:
+      - docker.io/matthisk/nix-direnv-kit@sha256:c5865d25e0d0f3ab949b15da8eb7d81a2ddc7852beed3dff8212ce94e795491e
+    writableAllowlist: [workspace, agent-home, tmp]
+    egressAllowlist: [control-plane-inference, git-broker, approved-providers]
+    resourceLimits:
+      cpu: "2"
+      memory: 4Gi
+      timeout: 30m
+applicationEnvironment:
+  provider: none
+agents:
+  roles: .agents/roles
+  config: .agent-platform/agents.yml
+  skills: [.agents/skills, agents/skills]
+governance:
+  policy: docs/governance/policy.yaml
+  auditPolicy: docs/governance/audit-policy.yaml
+  improvementPolicy: docs/governance/improvement-policy.yaml
+speculation:
+  enabled: false
+  maxPendingChanges: 1

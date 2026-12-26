@@ -38,12 +38,34 @@ in {
       '';
     };
     environmentFile = lib.mkOption {
-      type = lib.types.path;
-      description = "Runtime environment file containing AP_WORKER_ID; the pre-issued worker token is read from the private 0600 token file in StateDirectory.";
+      type = lib.types.str;
+      description = "Runtime environment file containing AP_WORKER_ID (absolute path readable by the service user); the pre-issued worker token is read from the private 0600 token file in StateDirectory.";
+    };
+    user = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Optional system user to run the worker as. When null (default) systemd DynamicUser is used. Set a dedicated user with persistent home/state when sbx sign-in state (for example ~/.docker/.token_seed) must survive restarts.";
+    };
+    protectHome = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Apply systemd ProtectHome. Disable only when a configured non-dynamic user must read its sbx/Docker config from its home directory.";
+    };
+    extraEnvironment = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      description = "Additional environment variables for the worker service (do not put secret values in Nix).";
     };
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = lib.hasPrefix "/" cfg.environmentFile;
+        message = "services.agent-platform.agent-worker.environmentFile must be an absolute path";
+      }
+    ];
+
     systemd.services.agent-platform-agent-worker = {
       description = "Agent Platform agent worker";
       wantedBy = [ "multi-user.target" ];
@@ -58,16 +80,18 @@ in {
         AP_WORKER_TOKEN_FILE = "/var/lib/agent-platform-agent-worker/worker-token";
       } // lib.optionalAttrs (cfg.sandboxDaemon != "") {
         SBX_DAEMON = cfg.sandboxDaemon;
-      };
+      } // cfg.extraEnvironment;
       serviceConfig = {
         ExecStart = lib.getExe cfg.package;
         EnvironmentFile = cfg.environmentFile;
-        DynamicUser = true;
+        DynamicUser = cfg.user == null;
+        User = lib.mkIf (cfg.user != null) cfg.user;
         StateDirectory = "agent-platform-agent-worker";
+        StateDirectoryMode = "0700";
         WorkingDirectory = "/var/lib/agent-platform-agent-worker";
         NoNewPrivileges = true;
         ProtectSystem = "strict";
-        ProtectHome = true;
+        ProtectHome = cfg.protectHome;
         PrivateTmp = true;
         Restart = "always";
         RestartSec = 5;

@@ -69,6 +69,7 @@ tasks:
       - bash tests/fixtures/forgejo/m0-api.sh
       - bash tests/fixtures/forgejo/m1-runner.sh
       - bash tests/fixtures/forgejo/bot-credentials.sh
+      - bash tests/fixtures/forgejo/provision-dogfood-repo.sh
       - bash tests/fixtures/secrets/external-service.sh
       - bash tests/fixtures/secrets/vault-kv.sh
       - bash tests/fixtures/session/session-loop.sh
@@ -98,6 +99,10 @@ tasks:
     desc: Build flake packages and evaluate service modules
     cmds:
       - nix flake check
+  validate:nixos-deployment:
+    desc: Build the minimal NixOS toplevel and run the Nix-packaged control plane/worker against disposable PostgreSQL
+    cmds:
+      - bash scripts/nixos-service-smoke.sh
   validate:fast:
     deps: [validate:project, validate:specs, validate:contracts, validate:architecture, validate:protected-paths, test, validate:coverage:unit, lint]
     desc: Run available fast checks including unit coverage gates

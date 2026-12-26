@@ -1,10 +1,74 @@
 # NixOS deployment and external infrastructure runbook
 
-Status: verified module evaluation/packaging on 2026-12-26.
+Status: module evaluation, full minimal NixOS toplevel build and Nix-built
+service runtime smoke verified on 2026-12-26.
 `nix flake check path:.` passed after fixing the stale Go `vendorHash` and
 adding `git` as a Go test input in `nix/packages/control-plane.nix` and
-`nix/packages/agent-worker.nix`. No real minimal host boot was performed in
-this environment.
+`nix/packages/agent-worker.nix`. A real NixOS VM boot was not performed because
+this sandbox has no `/dev/kvm`.
+
+## Example deployable host module
+
+`deploy/nixos/agent-platform-host.nix` (also exported as
+`nixosModules.agent-platform-host`) wires the full host stack: PostgreSQL 17
+with the `agent-platform` role/database, an idempotent migration oneshot
+tracking `schema_migrations`, Forgejo, the Forgejo Actions runner, the
+control-plane module and the worker module. Import
+`deploy/nixos/minimal-host.nix` (exported as
+`nixosConfigurations.agent-platform-minimal`) for a minimal buildable starting
+point; real hosts should keep their hardware/boot configuration and merge the
+host module into their own configuration.
+
+Module options added for real hosts:
+
+- `user` (null = `DynamicUser`): run the service as a dedicated system user
+  (`agent-platform` in the example) so `/run/secrets` files (0640
+  root:agent-platform) and persistent worker home/sbx state are accessible.
+- `protectHome` (default true; disable only if a configured user needs home).
+- `extraEnvironment` for non-secret deployment settings (for example
+  `HOME=/var/lib/agent-platform` on the worker).
+- `environmentFile` is an absolute runtime path string; it is not copied into
+  the Nix store.
+
+Operator secret files expected for the example host:
+
+- `/run/secrets/agent-platform-control-plane.env` — `AP_DATABASE_URL` pointing
+  at `postgresql://agent-platform@127.0.0.1:5432/agent-platform?sslmode=disable`,
+  `AP_ADMIN_USER`/`AP_ADMIN_PASSWORD` or `AP_CHANNEL` first-boot settings,
+  `AP_FORGEJO_URL`, `AP_FORGEJO_AUTHORIZATION_FILE`,
+  `AP_FORGEJO_CI_ACTOR`, `AP_FORGEJO_CI_CONTEXT`, `AP_FORGEJO_WEBHOOK_SECRET`.
+- `/run/secrets/agent-platform-agent-worker.env` — `AP_WORKER_ID=<uuid>`.
+- `/run/secrets/forgejo-runner-token.env` — `TOKEN=<registration token>` (the
+  provisioning script writes this file).
+- `/var/lib/agent-platform-agent-worker/worker-token` — one-time worker token,
+  mode 0600 owned by `agent-platform`; the worker unit is conditioned on this
+  file existing.
+
+## Validation actually run on 2026-12-26
+
+- `nix flake check path:.` — passed.
+- `nix build path:.#nixosConfigurations.agent-platform-minimal.config.system.build.toplevel`
+  — passed; generated unit files verified: control-plane/worker `User`, `StateDirectory`,
+  `StateDirectoryMode=0700`, `EnvironmentFile`, hardening flags, worker `PATH`
+  (git/nix/sbx), `ConditionPathExists` on worker token, Forgejo/runner/migrate
+  units present.
+- `bash scripts/nixos-service-smoke.sh` (also `task validate:nixos-deployment`)
+  — passed: built the toplevel and Nix-packaged binaries, ran the Nix-built
+  control plane with module-like `STATE_DIRECTORY`/env file against disposable
+  PostgreSQL (bootstrap/admin session, health/readiness, worker creation) and
+  the Nix-built worker with private token file in StateDirectory and
+  git/nix/sbx on PATH (pending registration, sandbox login health reporting,
+  token redaction).
+- `bash tests/fixtures/forgejo/provision-dogfood-repo.sh` — passed against
+  disposable Forgejo 17.0.2 (repo seeding, branch protection, webhook, runner
+  registration token, permissions, redaction, idempotent rerun).
+- `scripts/provision-forgejo-repo.sh` verified manually against Forgejo 17.0.2
+  with real API/CLI operations; outputs are mode 0600 and no secrets printed.
+
+Use `scripts/provision-forgejo-repo.sh` (see
+`docs/knowledge/forgejo-real-repo-setup.md`) to create the dedicated
+`dogfood-test` repository, users, branch protection, webhook and runner token
+for real-git validation.
 
 ## NixOS modules
 
@@ -123,13 +187,15 @@ These are provisioned outside this repository; record the operator steps:
 
 ```bash
 nix flake check path:.                      # packages, NixOS modules, module checks
+nix build path:.#nixosConfigurations.agent-platform-minimal.config.system.build.toplevel
 nix build path:#control-plane path:#agent-worker
-task validate:fast                          # includes validate:packaging? run separately:
+task validate:nixos-deployment              # Nix-built service smoke vs disposable PostgreSQL
 task validate:packaging                     # nix flake check
 bash scripts/sbx-in-sbx-deployment.sh --check
 ```
 
-Material limitations: `nix flake check path:.` evaluates packages and NixOS
-module conditions; a real minimal host boot with systemd services, a signed-in
-host `sbx` daemon and an external Forgejo/Actions runner is still required for
-`07-dogfood-first-change` task 2.1/2.2 evidence.
+Material limitations: a real minimal-host boot with systemd services (this
+sandbox has no `/dev/kvm`), a signed-in host `sbx` daemon on that host and an
+external Forgejo/Actions runner data-flow run are still required for
+`07-dogfood-first-change` task 2.1/2.2 evidence. The NixOS example host builds
+and its packaged services run, but no VM/systemd boot was performed here.
