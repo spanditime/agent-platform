@@ -26,6 +26,13 @@ Validation actually run on 2026-12-26:
 - `nix flake check path:.` — passed.
 - `bash scripts/sbx-in-sbx-deployment.sh --check` — `SKIPPED (not run): sibling sandbox creation unavailable: error: not signed in to Docker` (prerequisite not met).
 
+Selected dogfooding target candidate: `16-local-git-queue-source` (explicit
+read-only local/bare-Git queue source). Proposal, spec delta
+(`REQ-QUE-009`/`REQ-QUE-010`), design and tasks were created on 2026-12-26;
+`plan-approval.yaml` and the exact baseline revision must be supplied by the
+human sponsor, and the change is intentionally not implemented yet so the
+platform can deliver it during the 07 run.
+
 Readiness blockers for the dogfooding run itself (not self-approvable):
 
 - The readiness check in task 1.1 remains open: `06e` full sibling-microVM validation and `06f` agent-validation tasks require a signed-in host Docker Sandboxes daemon (`sbx login`) and the externally provisioned Forgejo/Actions runner host; neither is available in this environment.
