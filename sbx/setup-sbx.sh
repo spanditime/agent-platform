@@ -151,15 +151,24 @@ read_only_roots() {
   fi
 }
 
-sandbox_state_dir() {
+# Local path used for mkdir/cleanup, and host-visible path passed to sbx mounts.
+# Inside the development sandbox with host-daemon forwarding, /tmp is local to
+# the sandbox; point SBX_STATE_DIR at a sandbox path mapped to a host directory
+# and SBX_STATE_HOST_DIR at the corresponding host path.
+sandbox_local_state_dir() {
   local name="$1"
   printf '%s/%s\n' "${SBX_STATE_DIR:-${TMPDIR:-/tmp}/agent-platform-manual-sbx}" "$name"
+}
+
+sandbox_state_dir() {
+  local name="$1"
+  printf '%s/%s\n' "${SBX_STATE_HOST_DIR:-${SBX_STATE_DIR:-${TMPDIR:-/tmp}/agent-platform-manual-sbx}}" "$name"
 }
 
 cleanup_state_dir() {
   local name="$1"
   local state_dir
-  state_dir="$(sandbox_state_dir "$name")"
+  state_dir="$(sandbox_local_state_dir "$name")"
   if [[ -n "$name" && "$state_dir" == *"/$name" ]]; then
     rm -rf "$state_dir"
   fi
@@ -173,7 +182,7 @@ cleanup_sandbox() {
 }
 
 preflight_sandbox() {
-  local name="$1" workspace="$2" ro_roots="$3"
+  local name="$1" workspace="$2" ro_roots="$3" state_in_workspace="${4:-false}"
   if ! sbx policy ls 2>/dev/null | grep -q "default-deny-all"; then
     die "preflight failed: default-deny-all network policy is missing"
   fi
@@ -182,16 +191,28 @@ preflight_sandbox() {
     cleanup_sandbox "$name"
     die "preflight failed: write outside workspace was permitted"
   fi
-  local outside
-  outside="$(sandbox_state_dir "$name")/$probe-outside"
-  mkdir -p "$(dirname "$outside")"
-  printf 'host-only\n' >"$outside"
-  if sbx --no-input exec -w "$workspace" "$name" -- sh -c 'test -r "$1"' _ "$outside" >/dev/null 2>&1; then
-    rm -f "$outside"
-    cleanup_sandbox "$name"
-    die "preflight failed: read outside the mounted workspace was permitted"
+  local outside_local outside_host
+  if [[ "$state_in_workspace" == true ]]; then
+    # In-sandbox host-daemon forwarding has no host-visible temp outside the
+    # workspace, so the state dir lives under the workspace. Verify a host path
+    # outside the workspace is still not readable from the sibling sandbox.
+    outside_host="$(dirname "$workspace")/.ap-sbx-outside-$probe"
+    if sbx --no-input exec -w "$workspace" "$name" -- sh -c 'test -r "$1"' _ "$outside_host" >/dev/null 2>&1; then
+      cleanup_sandbox "$name"
+      die "preflight failed: read outside the mounted workspace was permitted"
+    fi
+  else
+    outside_local="$(sandbox_local_state_dir "$name")/$probe-outside"
+    outside_host="$(sandbox_state_dir "$name")/$probe-outside"
+    mkdir -p "$(dirname "$outside_local")"
+    printf 'host-only\n' >"$outside_local"
+    if sbx --no-input exec -w "$workspace" "$name" -- sh -c 'test -r "$1"' _ "$outside_host" >/dev/null 2>&1; then
+      rm -f "$outside_local"
+      cleanup_sandbox "$name"
+      die "preflight failed: read outside the mounted workspace was permitted"
+    fi
+    rm -f "$outside_local"
   fi
-  rm -f "$outside"
   while IFS= read -r root; do
     [[ -n "$root" ]] || continue
     if sbx --no-input exec -w "$workspace" "$name" -- sh -c 'printf x > "$1"' _ "$root/$probe" >/dev/null 2>&1; then
@@ -249,13 +270,16 @@ cmd_create() {
   workspace="$(cd "$workspace" && pwd -P)"
   has_writable_label workspace || die "project.yaml sandbox writableAllowlist must include workspace"
 
-  local state_dir agent_home tmp_dir
+  local state_dir local_state_dir agent_home tmp_dir local_agent_home local_tmp_dir
   state_dir="$(sandbox_state_dir "$name")"
+  local_state_dir="$(sandbox_local_state_dir "$name")"
   agent_home="$state_dir/agent-home"
   tmp_dir="$state_dir/tmp"
-  mkdir -p "$state_dir"
-  has_writable_label agent-home && mkdir -p "$agent_home"
-  has_writable_label tmp && mkdir -p "$tmp_dir"
+  local_agent_home="$local_state_dir/agent-home"
+  local_tmp_dir="$local_state_dir/tmp"
+  mkdir -p "$local_state_dir"
+  has_writable_label agent-home && mkdir -p "$local_agent_home"
+  has_writable_label tmp && mkdir -p "$local_tmp_dir"
 
   local ro_value=""
   local -a ro_roots=()
@@ -311,7 +335,11 @@ cmd_create() {
     done
   fi
 
-  preflight_sandbox "$name" "$workspace" "$ro_value"
+  local state_in_workspace=false
+  case "$state_dir/" in
+    "$workspace/"*) state_in_workspace=true ;;
+  esac
+  preflight_sandbox "$name" "$workspace" "$ro_value" "$state_in_workspace"
   printf '%s\n' "$name"
 }
 

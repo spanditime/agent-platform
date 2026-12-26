@@ -84,6 +84,14 @@ Create resolves the project sandbox profile from `project.yaml` when `yq` is ava
 
 `deployment-test` creates a side-by-side sandbox, verifies confinement, workspace visibility, in-sandbox `opencode` and `nix`, runs a disposable PostgreSQL/control-plane/pending-worker smoke with the `docker-sandbox` profile and removes everything on exit. Run it inside `nix develop path:.` (the host Go build needs the devShell C toolchain). See [docs/knowledge/sbx-side-by-side-deployment.md](../docs/knowledge/sbx-side-by-side-deployment.md) for verified commands, limitations and follow-up evidence.
 
+When running inside a development sandbox with host-daemon forwarding, agent-home/tmp state must be visible to the host daemon; `/tmp` inside the sandbox is not. Use a workspace path for the local state and its host-visible path for mounts:
+
+```bash
+SBX_STATE_DIR="$PWD/.ap-sbx-state" ./sbx/setup-sbx.sh deployment-test --name ap-deploy-test
+# Or, if the sandbox path differs from the host path:
+# SBX_STATE_DIR=<sandbox-path> SBX_STATE_HOST_DIR=<host-path> ./sbx/setup-sbx.sh create ...
+```
+
 ## Using `sbx` inside the development sandbox
 
 `./sbx/setup-sbx.sh` mounts the host `sbx` CLI binary at `/usr/local/libexec/sbx`, the host `sandboxd` state socket directory at `/home/agent/.local/state/sandboxes/sandboxes`, and the host Docker Sandboxes auth/config paths into the development sandbox. The `opencode-deepseek` mixin installs a small `/usr/local/bin/sbx` wrapper that reuses those mounts and invokes the CLI as root (the socket peer identity exposed through the sandbox mount is UID 0; passwordless `sudo` is available to the sandbox agent user). This makes `sbx exec -it <dev-sandbox> sbx ...` work and lets the in-sandbox CLI create sibling microVMs instead of attempting nested sandboxes. Recreate an existing pre-change sandbox once (`sbx rm <name> -f && ./sbx/setup-sbx.sh`) so the mounts and updated kit are present.

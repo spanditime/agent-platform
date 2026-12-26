@@ -125,10 +125,19 @@ If a `docker-sandbox` worker reports that Docker Sandboxes is not signed in:
   sibling microVM capability is unavailable and requires `--require` to fail
   instead.
 - Known limits at this point:
-  - `sbx` sibling creation needs a signed-in host Docker Sandboxes daemon;
-    without it the harness skips and `06e`/`06f` agent-validation tasks remain
-    open.
-  - `06e` evidence in the current environment records the prerequisite gap;
-    compose evidence is recorded separately once run.
+  - `sbx` sibling creation needs a signed-in host Docker Sandboxes daemon
+    (`sbx login`; the console interactive login flow guides the operator).
+    With sign-in completed, `sbx-interface.sh`, `scripts/sbx-in-sbx-deployment.sh
+    --require` (sbx interface + compose with runner + PostgreSQL negative paths)
+    and `sbx/setup-sbx.sh deployment-test` have passed in this branch.
+  - Inside a development sandbox using host-daemon forwarding, pass a
+    workspace-based `SBX_STATE_DIR` (and `SBX_STATE_HOST_DIR` when the host path
+    differs), e.g. `SBX_STATE_DIR="$PWD/.ap-sbx-state"
+    ./sbx/setup-sbx.sh deployment-test --name ap-deploy-test`; sandbox `/tmp` is
+    not visible to the host daemon.
+  - A real worker claim launching a confined sibling microVM through the
+    inference proxy, Forgejo publish, independent CI, human review and merge
+    (06e tasks 2.1/2.2 and 3.1) and the deployed-environment manual CLI
+    validation (06f tasks 4.1/4.2) remain open.
   - OpenCode version skew between the project flake (`2.4.1`) and the host
     sandbox template (`2.6.4`) is still non-blocking.
